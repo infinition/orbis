@@ -60,22 +60,48 @@ def wake_phrases(value: str | None) -> list[str]:
     return phrases or ["orbis", "orbiss"]
 
 
+def _distance(left: str, right: str) -> int:
+    """Distance de Levenshtein bornée aux petites différences."""
+    if left == right:
+        return 0
+    if abs(len(left) - len(right)) > 2:
+        return 3
+    previous = list(range(len(right) + 1))
+    for row, left_char in enumerate(left, 1):
+        current = [row]
+        for column, right_char in enumerate(right, 1):
+            current.append(
+                min(
+                    previous[column] + 1,
+                    current[column - 1] + 1,
+                    previous[column - 1] + (left_char != right_char),
+                )
+            )
+        previous = current
+    return previous[-1]
+
+
 def detect_wake(text: str, phrases: list[str]) -> tuple[bool, str]:
     """Repère le mot d'éveil et renvoie le reste de la phrase normalisé."""
     normalized = normalize_text(text)
     if not normalized:
         return False, ""
-    best: re.Match[str] | None = None
-    for phrase in phrases:
-        pattern = r"\s*".join(re.escape(character) for character in phrase)
-        match = re.search(rf"(?:^|\s){pattern}(?=\s|$)", normalized)
-        if match is None:
-            continue
-        if best is None or match.start() < best.start():
-            best = match
+    tokens = normalized.split()
+    best: tuple[tuple[int, int, int], int] | None = None
+    for start in range(min(3, len(tokens))):
+        for size in range(1, min(3, len(tokens) - start) + 1):
+            candidate = "".join(tokens[start : start + size])
+            for phrase in phrases:
+                threshold = 2 if len(phrase) >= 5 else 1 if len(phrase) == 4 else 0
+                distance = _distance(candidate, phrase)
+                if distance > threshold:
+                    continue
+                score = (distance, start, size)
+                if best is None or score < best[0]:
+                    best = (score, start + size)
     if best is None:
         return False, ""
-    return True, normalized[best.end() :].strip()
+    return True, " ".join(tokens[best[1] :]).strip()
 
 
 def _prefix_len(value: str, marker: str) -> int:

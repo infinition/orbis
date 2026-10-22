@@ -99,6 +99,7 @@ function renderState() {
 function setAppState(next) {
   appState = next;
   renderState();
+  renderDockHint();
 }
 
 function setServerState(state) {
@@ -270,7 +271,8 @@ function renderDockHint() {
   if (!els.dockHint) return;
   if (settings?.stt?.wake_enabled) {
     const word = (settings.stt.wake_word || "Orbiss").split(",")[0].trim();
-    els.dockHint.textContent = t("dock.hintWake", { word });
+    const key = micActive ? "dock.hintWake" : "dock.hintWakeIdle";
+    els.dockHint.textContent = t(key, { word });
     return;
   }
   els.dockHint.textContent = t("dock.hint");

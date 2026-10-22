@@ -118,6 +118,7 @@ class ConversationSession:
             await self.send_json({"type": "pong"})
 
     async def start_listening(self) -> None:
+        logger.info("Micro actif")
         self._audio_active = True
         self._pcm_buffer.clear()
         self.reset_endpointer()
@@ -126,6 +127,7 @@ class ConversationSession:
             await self.set_state("listening")
 
     async def stop_listening(self) -> None:
+        logger.info("Micro arrêté")
         self._audio_active = False
         self._pcm_buffer.clear()
         self._preroll.clear()
@@ -220,6 +222,7 @@ class ConversationSession:
         self._turn += 1
         self._stt_turn = self._turn
         self._wake_seen = False
+        logger.info("Début de parole, tour %s", self._turn)
         await self.set_state("listening", self._turn)
         try:
             await client.begin(self._stt_turn)
@@ -252,9 +255,16 @@ class ConversationSession:
         except asyncio.CancelledError:
             raise
         settings = get_settings()
+        logger.info("Transcription tour %s: %r", turn, text)
         if settings.stt.wake_enabled:
             matched, remainder = detect_wake(
                 text, wake_phrases(settings.stt.wake_word)
+            )
+            logger.info(
+                "Mot d'éveil %r: reconnu=%s reste=%r",
+                settings.stt.wake_word,
+                matched,
+                remainder,
             )
             if not matched:
                 await self.finish_voice_turn()

@@ -105,3 +105,16 @@ def test_detect_wake_alone_has_empty_remainder() -> None:
     matched, remainder = detect_wake("Orbiss.", wake_phrases("Orbiss"))
     assert matched
     assert remainder == ""
+
+
+def test_detect_wake_tolerates_transcription_variants() -> None:
+    for text in ("Hors bis, mets la musique", "Aubis, mets la musique"):
+        matched, remainder = detect_wake(text, wake_phrases("Orbiss"))
+        assert matched, text
+        assert remainder == "mets la musique"
+
+
+def test_detect_wake_ignores_near_misses() -> None:
+    for text in ("Au lit, il fait froid", "Quelle heure est-il ?"):
+        matched, _ = detect_wake(text, wake_phrases("Orbiss"))
+        assert not matched, text
