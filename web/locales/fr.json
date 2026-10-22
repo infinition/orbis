@@ -20,13 +20,19 @@
   "chat": {
     "welcome": "Bonjour. Je tourne entièrement sur ce Mac. Pose ta question à voix haute ou écris-la.",
     "you": "Toi",
-    "orbis": "Orbis"
+    "orbis": "Orbis",
+    "placeholder": "Écris un message",
+    "send": "Envoyer",
+    "thinking": "Orbis réfléchit",
+    "metrics": "Réponse en {total} s",
+    "metricsVoice": "Réponse en {total} s, voix en {voice} s"
   },
   "nav": {
     "voices": "Voix"
   },
   "dock": {
-    "mic": "Démarrer ou arrêter le micro",
+    "mic": "Démarrer le micro",
+    "micStop": "Arrêter le micro",
     "mute": "Couper la voix",
     "hint": "Appuie pour parler, appuie à nouveau pour terminer."
   },
@@ -38,7 +44,6 @@
     "language": "Langue de l'interface",
     "sttLocale": "Langue reconnue",
     "continuous": "Écoute continue",
-    "thinking": "Raisonnement visible",
     "audio": "Audio",
     "vad": "Sensibilité de la voix",
     "speed": "Vitesse de parole",
@@ -62,9 +67,24 @@
   },
   "errors": {
     "network": "Le serveur local ne répond pas.",
+    "connection": "Le serveur local est injoignable. Vérifie qu'il tourne.",
     "save": "Impossible d'enregistrer les réglages.",
     "audio": "La lecture audio a échoué.",
     "emptyText": "Écris un texte à lire.",
-    "micPending": "La capture du micro arrive à l'étape suivante."
+    "micDenied": "L'accès au micro est refusé. Autorise Orbis dans Réglages Système, Confidentialité et sécurité, Microphone.",
+    "speechPermission": "La reconnaissance vocale est refusée. Autorise Orbis dans Réglages Système, Confidentialité et sécurité, Reconnaissance vocale.",
+    "speechLocale": "Cette langue n'est pas prise en charge par la reconnaissance vocale d'Apple.",
+    "speechAsset": "Le modèle vocal d'Apple n'est pas encore installé. Ouvre Réglages Système pour lancer le téléchargement.",
+    "speechUnavailable": "La reconnaissance vocale n'est pas disponible.",
+    "helperMissing": "Le module de reconnaissance vocale n'est pas installé. Lance native/build.sh.",
+    "speechStart": "La reconnaissance vocale n'a pas démarré.",
+    "speechTimeout": "La reconnaissance vocale n'a pas rendu de texte.",
+    "mlxMissing": "Le serveur Gemma local est introuvable. Lance scripts/download_models.sh.",
+    "llmOffline": "Gemma ne répond pas sur le port local.",
+    "llmStart": "Le serveur Gemma n'a pas démarré.",
+    "llmTimeout": "Le serveur Gemma met trop de temps à charger.",
+    "llmFailed": "Gemma n'a pas pu produire de réponse.",
+    "ttsFailed": "La synthèse vocale a échoué.",
+    "generic": "Une erreur est survenue."
   }
 }

@@ -78,8 +78,8 @@
           </p>
         </section>
 
-        <section class="conversation" aria-live="polite">
-          <div class="messages" id="messages">
+        <section class="conversation">
+          <div class="messages" id="messages" aria-live="polite">
             <article class="msg msg-assistant" data-msg="welcome">
               <p data-i18n="chat.welcome">
                 Bonjour. Je tourne entièrement sur ce Mac. Pose ta question à voix haute
@@ -87,6 +87,39 @@
               </p>
             </article>
           </div>
+          <form id="composer" class="composer" autocomplete="off">
+            <label class="visually-hidden" for="prompt" data-i18n="chat.placeholder">
+              Écris un message
+            </label>
+            <textarea
+              id="prompt"
+              class="composer-input"
+              name="prompt"
+              rows="1"
+              maxlength="2000"
+              enterkeyhint="send"
+              data-i18n-placeholder="chat.placeholder"
+              placeholder="Écris un message"
+            ></textarea>
+            <button
+              id="send"
+              class="send-btn"
+              type="submit"
+              data-i18n-title="chat.send"
+              aria-label="Envoyer"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M12 19V5m0 0-6 6m6-6 6 6"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </button>
+          </form>
         </section>
       </main>
 
@@ -219,10 +252,6 @@
           <label class="field field-row">
             <span data-i18n="settings.continuous">Écoute continue</span>
             <input id="setting-continuous" type="checkbox" name="continuous" />
-          </label>
-          <label class="field field-row">
-            <span data-i18n="settings.thinking">Raisonnement visible</span>
-            <input id="setting-thinking" type="checkbox" name="thinking" />
           </label>
         </section>
 

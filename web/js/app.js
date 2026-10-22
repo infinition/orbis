@@ -1,5 +1,10 @@
 import { initI18n, setLanguage, getLanguage, t } from "./i18n.js";
 import { createOrb } from "./orb.js";
+import { createChat } from "./chat.js";
+import { createSocket } from "./socket.js";
+import { createPlayer } from "./audio/player.js";
+import { createRecorder } from "./audio/recorder.js";
+import { errorMessage } from "./errors.js";
 
 const els = {
   orb: document.getElementById("orb"),
@@ -14,7 +19,6 @@ const els = {
   settingLanguage: document.getElementById("setting-language"),
   settingSttLocale: document.getElementById("setting-stt-locale"),
   settingContinuous: document.getElementById("setting-continuous"),
-  settingThinking: document.getElementById("setting-thinking"),
   settingVad: document.getElementById("setting-vad"),
   settingSpeed: document.getElementById("setting-speed"),
   settingBargeIn: document.getElementById("setting-barge-in"),
@@ -27,17 +31,29 @@ const els = {
   voicesRead: document.getElementById("voices-read"),
   voicesList: document.getElementById("voices-list"),
   messages: document.getElementById("messages"),
+  composer: document.getElementById("composer"),
+  prompt: document.getElementById("prompt"),
+  send: document.getElementById("send"),
   toast: document.getElementById("toast"),
 };
 
 const orb = createOrb(els.orb);
+const chat = createChat(els.messages);
+const player = createPlayer();
+const recorder = createRecorder();
 
+let socket = null;
 let appState = "idle";
 let settings = null;
 let toastTimer = 0;
 let voices = [];
 let previewAudio = null;
 let previewUrl = "";
+let micActive = false;
+let micStarting = false;
+let micToken = 0;
+let micLevel = 0;
+let pendingState = null;
 
 const MUTE_KEY = "orbis.muted";
 
@@ -73,6 +89,120 @@ function setAppState(next) {
   renderState();
 }
 
+function setServerState(state) {
+  if (!["idle", "listening", "thinking", "speaking", "offline"].includes(state)) {
+    return;
+  }
+  setAppState(state);
+}
+
+function applyServerState(state, turn) {
+  setServerState(state);
+  if (state === "thinking") {
+    chat.showStatus(t("chat.thinking"));
+  }
+  if (state === "thinking" || state === "speaking") {
+    chat.clearPartial();
+  }
+  if (state === "idle") {
+    chat.hideStatus();
+    if (
+      micActive &&
+      settings &&
+      settings.conversation?.continuous === false
+    ) {
+      stopMic({ notify: false });
+    }
+  }
+}
+
+function onServerState(state, turn) {
+  if (
+    (state === "idle" || state === "listening") &&
+    player.active()
+  ) {
+    pendingState = { state, turn };
+    return;
+  }
+  applyServerState(state, turn);
+}
+
+function handleAudio(buffer) {
+  if (buffer.byteLength < 5) return;
+  const view = new DataView(buffer);
+  if (view.getUint8(0) !== 2) return;
+  player.push(buffer.slice(5));
+}
+
+function handleEvent(event) {
+  switch (event.type) {
+    case "ready":
+      pendingState = null;
+      break;
+    case "state":
+      onServerState(event.state, event.turn_id);
+      break;
+    case "partial":
+      chat.setPartial(event.turn_id, event.text);
+      break;
+    case "final":
+      chat.clearPartial(event.turn_id);
+      if (event.text && event.text.trim()) chat.addUser(event.text.trim());
+      break;
+    case "assistant_delta":
+      chat.appendAssistant(event.turn_id, event.text);
+      break;
+    case "assistant_done":
+      chat.finishAssistant(event.turn_id, event.text);
+      break;
+    case "audio_begin":
+      player.ensure().catch(() => {});
+      break;
+    case "metrics":
+      chat.setMetrics(event.turn_id, event);
+      break;
+    case "error":
+      handleServerError(event.code);
+      break;
+    case "pong":
+      break;
+    default:
+      break;
+  }
+}
+
+function handleServerError(code) {
+  const message = errorMessage(code);
+  chat.addError(message);
+  if (
+    code.startsWith("speech_") ||
+    code.startsWith("locale_") ||
+    code.startsWith("asset_")
+  ) {
+    if (micActive || micStarting) stopMic({ notify: false, silent: true });
+    showToast(message);
+  }
+}
+
+function handleSocketOpen() {
+  socket?.send({ type: "config", language: getLanguage() });
+  if (appState === "offline") setAppState("idle");
+  if (micActive) socket?.send({ type: "start" });
+}
+
+function handleSocketClose() {
+  pendingState = null;
+  player.clear();
+  if (appState !== "offline") setAppState("offline");
+  if (micActive || micStarting) {
+    stopMic({ notify: false, silent: true });
+  }
+}
+
+function syncSocketLanguage() {
+  socket?.send({ type: "config", language: getLanguage() });
+}
+
 async function checkHealth() {
   try {
     const response = await fetch("/api/health", {
@@ -94,7 +224,6 @@ function fillSettings(data) {
   els.settingLanguage.value = language;
   els.settingSttLocale.value = data.stt?.locale || "fr-FR";
   els.settingContinuous.checked = Boolean(data.conversation?.continuous);
-  els.settingThinking.checked = Boolean(data.llm?.thinking);
   els.settingVad.value = String(data.stt?.vad_sensitivity ?? 0.5);
   els.settingSpeed.value = String(data.tts?.speed ?? 1);
   els.settingBargeIn.checked = Boolean(data.conversation?.barge_in);
@@ -139,11 +268,11 @@ async function saveSettings(event) {
         locale: els.settingSttLocale.value,
         vad_sensitivity: Number(els.settingVad.value),
       },
-      llm: { thinking: els.settingThinking.checked },
       tts: { speed: Number(els.settingSpeed.value) },
     });
     if (language !== getLanguage()) await setLanguage(language);
     els.language.value = getLanguage();
+    syncSocketLanguage();
     els.settingsDialog.close();
     showToast(t("settings.saved"));
   } catch {
@@ -253,6 +382,7 @@ async function previewVoice(voice, button) {
       URL.revokeObjectURL(previewUrl);
       previewUrl = "";
     });
+    player.clear();
     await previewAudio.play();
     const sub = button.parentElement?.querySelector(".voice-sub");
     if (sub) sub.textContent = `${voice.engine || ""} · ${voice.locale || ""} · ${elapsed} ms`;
@@ -283,6 +413,116 @@ function syncManifest() {
   if (link) link.href = `/manifest.webmanifest?lang=${getLanguage()}`;
 }
 
+function autoGrow() {
+  els.prompt.style.height = "auto";
+  els.prompt.style.height = `${Math.min(els.prompt.scrollHeight, 132)}px`;
+  els.send.disabled = !els.prompt.value.trim();
+}
+
+function submitPrompt() {
+  const text = els.prompt.value.trim();
+  if (!text) return;
+  if (!socket?.isOpen()) {
+    showToast(t("errors.connection"));
+    return;
+  }
+  player.ensure().catch(() => {});
+  player.clear();
+  pendingState = null;
+  chat.clearPartial();
+  chat.addUser(text);
+  socket.send({ type: "text", text });
+  els.prompt.value = "";
+  autoGrow();
+}
+
+async function startMic() {
+  if (micStarting || micActive) return;
+  if (!socket?.isOpen()) {
+    showToast(t("errors.connection"));
+    return;
+  }
+  const token = ++micToken;
+  micStarting = true;
+  els.mic.disabled = true;
+  try {
+    await player.ensure();
+    await recorder.start({
+      onFrame: (frame, level) => {
+        micLevel = level;
+        if (appState === "listening" && socket?.isOpen()) {
+          socket.sendBytes(frame);
+        }
+      },
+    });
+    if (token !== micToken) {
+      await recorder.stop();
+      return;
+    }
+    micActive = true;
+    micStarting = false;
+    els.mic.setAttribute("aria-pressed", "true");
+    els.mic.setAttribute("aria-label", t("dock.micStop"));
+    socket.send({ type: "start" });
+    setAppState("listening");
+  } catch {
+    if (token !== micToken) return;
+    micActive = false;
+    micStarting = false;
+    await recorder.stop();
+    socket.send({ type: "stop" });
+    showToast(t("errors.micDenied"));
+    chat.addError(t("errors.micDenied"));
+  } finally {
+    els.mic.disabled = false;
+  }
+}
+
+async function stopMic(options = {}) {
+  micToken += 1;
+  const wasActive = micActive || micStarting;
+  micActive = false;
+  micStarting = false;
+  els.mic.setAttribute("aria-pressed", "false");
+  els.mic.setAttribute("aria-label", t("dock.mic"));
+  await recorder.stop();
+  micLevel = 0;
+  if (options.notify !== false && socket?.isOpen()) {
+    socket.send({ type: "stop" });
+  }
+  if (wasActive && !options.silent && appState === "listening") {
+    setAppState("idle");
+  }
+}
+
+function toggleMic() {
+  if (micActive || micStarting) {
+    stopMic();
+  } else {
+    startMic();
+  }
+}
+
+function interrupt() {
+  player.clear();
+  pendingState = null;
+  chat.hideStatus();
+  chat.clearPartial();
+  socket?.send({ type: "interrupt" });
+  if (!micActive) setAppState("idle");
+}
+
+function animate() {
+  if (appState === "speaking") {
+    orb.setLevel(player.level());
+  } else if (appState === "listening") {
+    orb.setLevel(Math.min(1, micLevel * 3.4));
+  } else {
+    orb.setLevel(0);
+  }
+  requestAnimationFrame(animate);
+}
+
 function bindEvents() {
   els.language.addEventListener("change", async () => {
     const language = els.language.value;
@@ -290,6 +530,7 @@ function bindEvents() {
       await setLanguage(language);
       els.settingLanguage.value = language;
       await patchSettings({ conversation: { language } });
+      syncSocketLanguage();
     } catch {
       showToast(t("errors.save"));
     }
@@ -316,22 +557,40 @@ function bindEvents() {
     });
   }
 
-  els.mic.addEventListener("click", () => {
-    showToast(t("errors.micPending"));
+  els.mic.addEventListener("click", toggleMic);
+
+  els.composer.addEventListener("submit", (event) => {
+    event.preventDefault();
+    submitPrompt();
+  });
+  els.prompt.addEventListener("input", autoGrow);
+  els.prompt.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      submitPrompt();
+    }
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      if (els.settingsDialog.open || els.voicesDialog.open) return;
+      if (appState === "thinking" || appState === "speaking") interrupt();
+    }
   });
 
   const mute = isMuted();
+  player.setMuted(mute);
   els.mute.setAttribute("aria-pressed", String(mute));
   els.mute.setAttribute("aria-label", t("dock.mute"));
   els.mute.addEventListener("click", () => {
     const next = els.mute.getAttribute("aria-pressed") !== "true";
     els.mute.setAttribute("aria-pressed", String(next));
+    player.setMuted(next);
     try {
       localStorage.setItem(MUTE_KEY, next ? "1" : "0");
     } catch {
       /* stockage indisponible */
     }
-    window.dispatchEvent(new CustomEvent("orbis:muted", { detail: { muted: next } }));
   });
 
   window.addEventListener("orbis:language", () => {
@@ -339,7 +598,19 @@ function bindEvents() {
     renderState();
     if (voices.length) renderVoices();
     els.mute.setAttribute("aria-label", t("dock.mute"));
+    els.mic.setAttribute(
+      "aria-label",
+      micActive ? t("dock.micStop") : t("dock.mic")
+    );
+    autoGrow();
     syncManifest();
+  });
+
+  player.onDrained(() => {
+    if (!pendingState) return;
+    const { state, turn } = pendingState;
+    pendingState = null;
+    applyServerState(state, turn);
   });
 }
 
@@ -352,9 +623,19 @@ async function boot() {
   }
   els.language.value = getLanguage();
   els.settingLanguage.value = getLanguage();
-  els.voicesText.placeholder = t("voices.placeholder");
+  autoGrow();
   syncManifest();
   renderState();
+  requestAnimationFrame(animate);
+
+  socket = createSocket({
+    onEvent: handleEvent,
+    onAudio: handleAudio,
+    onOpen: handleSocketOpen,
+    onClose: handleSocketClose,
+  });
+  socket.connect();
+
   await loadSettings();
   await checkHealth();
   window.setInterval(checkHealth, 20000);

@@ -1,0 +1,2 @@
+"NSSpeechRecognitionUsageDescription" = "Orbis transcribes your voice locally to understand your questions.";
+"NSMicrophoneUsageDescription" = "Orbis listens to your voice only while the microphone is active.";

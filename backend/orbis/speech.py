@@ -1,0 +1,172 @@
+"""Filtrage du raisonnement et découpage en phrases."""
+
+from __future__ import annotations
+
+THOUGHT_OPEN = "<|channel>thought"
+THOUGHT_CLOSE = "<channel|>"
+
+ABBREVIATIONS = {
+    "m",
+    "mm",
+    "mme",
+    "mlle",
+    "dr",
+    "pr",
+    "st",
+    "ste",
+    "etc",
+    "ex",
+    "cf",
+    "env",
+    "av",
+    "apr",
+    "no",
+    "fig",
+    "vol",
+    "chap",
+    "p",
+    "pp",
+}
+TERMINALS = ".!?…"
+CLOSERS = "\"»”’)]}"
+SOFT_BREAKS = " :;,"
+
+
+def _prefix_len(value: str, marker: str) -> int:
+    """Longueur du plus long suffixe de value qui préfixe marker."""
+    limit = min(len(value), len(marker) - 1)
+    for size in range(limit, 0, -1):
+        if value.endswith(marker[:size]):
+            return size
+    return 0
+
+
+class ReasoningFilter:
+    """Retire le canal thought de Gemma, y compris entre deux chunks."""
+
+    def __init__(self) -> None:
+        self._buffer = ""
+        self._in_thought = False
+
+    @property
+    def in_thought(self) -> bool:
+        return self._in_thought
+
+    def feed(self, text: str) -> str:
+        if not text:
+            return ""
+        self._buffer += text
+        output: list[str] = []
+
+        while True:
+            if self._in_thought:
+                index = self._buffer.find(THOUGHT_CLOSE)
+                if index == -1:
+                    keep = _prefix_len(self._buffer, THOUGHT_CLOSE)
+                    self._buffer = self._buffer[-keep:] if keep else ""
+                    break
+                self._buffer = self._buffer[index + len(THOUGHT_CLOSE) :]
+                self._in_thought = False
+                continue
+
+            index = self._buffer.find(THOUGHT_OPEN)
+            if index == -1:
+                keep = _prefix_len(self._buffer, THOUGHT_OPEN)
+                if keep:
+                    output.append(self._buffer[:-keep])
+                    self._buffer = self._buffer[-keep:]
+                else:
+                    output.append(self._buffer)
+                    self._buffer = ""
+                break
+
+            output.append(self._buffer[:index])
+            self._buffer = self._buffer[index + len(THOUGHT_OPEN) :]
+            self._in_thought = True
+
+        return "".join(output)
+
+    def flush(self) -> str:
+        if self._in_thought:
+            self._buffer = ""
+            return ""
+        output, self._buffer = self._buffer, ""
+        return output
+
+
+class SentenceChunker:
+    """Isole des phrases complètes pour la synthèse vocale."""
+
+    def __init__(self, min_chars: int = 12, max_chars: int = 220) -> None:
+        self.min_chars = min_chars
+        self.max_chars = max_chars
+        self._buffer = ""
+
+    def _is_abbreviation(self, position: int) -> bool:
+        start = position - 1
+        while start >= 0 and not self._buffer[start].isspace():
+            start -= 1
+        word = self._buffer[start + 1 : position].strip("«»\"'()[]").lower()
+        if not word:
+            return False
+        if word in ABBREVIATIONS:
+            return True
+        return len(word) == 1 and word.isalpha()
+
+    def _next_sentence(self) -> str | None:
+        for index, character in enumerate(self._buffer):
+            if character == "\n":
+                candidate = self._buffer[:index].strip()
+                if len(candidate) >= self.min_chars:
+                    self._buffer = self._buffer[index + 1 :].lstrip()
+                    return candidate
+                continue
+
+            if character not in TERMINALS:
+                continue
+
+            end = index + 1
+            while end < len(self._buffer) and self._buffer[end] in CLOSERS:
+                end += 1
+            if end >= len(self._buffer):
+                return None
+            if not self._buffer[end].isspace():
+                continue
+            if character == "." and self._is_abbreviation(index):
+                continue
+
+            candidate = self._buffer[:end].strip()
+            if len(candidate) < self.min_chars:
+                continue
+            self._buffer = self._buffer[end:].lstrip()
+            return candidate
+
+        if len(self._buffer) > self.max_chars:
+            window = self._buffer[: self.max_chars]
+            cut = max(window.rfind(mark) for mark in SOFT_BREAKS)
+            if cut < self.min_chars:
+                cut = window.rfind(" ")
+            if cut < self.min_chars:
+                cut = self.max_chars
+            else:
+                cut += 1
+            candidate = self._buffer[:cut].strip()
+            self._buffer = self._buffer[cut:].lstrip()
+            if candidate:
+                return candidate
+        return None
+
+    def feed(self, text: str) -> list[str]:
+        self._buffer += text
+        sentences: list[str] = []
+        while True:
+            sentence = self._next_sentence()
+            if sentence is None:
+                break
+            sentences.append(sentence)
+        return sentences
+
+    def flush(self) -> str | None:
+        remaining = self._buffer.strip()
+        self._buffer = ""
+        return remaining or None

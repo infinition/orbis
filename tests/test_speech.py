@@ -1,0 +1,68 @@
+from orbis.speech import ReasoningFilter, SentenceChunker
+
+
+def test_filter_keeps_plain_text() -> None:
+    filter_ = ReasoningFilter()
+    assert filter_.feed("Bonjour, comment") == "Bonjour, comment"
+    assert filter_.feed(" vas-tu ?") == " vas-tu ?"
+    assert filter_.flush() == ""
+
+
+def test_filter_removes_thought_channel() -> None:
+    filter_ = ReasoningFilter()
+    joined = "".join(
+        [
+            filter_.feed("<|channel>thou"),
+            filter_.feed("ght\nJe réfléchis.\n<channel|>"),
+            filter_.feed("Voici la réponse."),
+            filter_.flush(),
+        ]
+    )
+    assert joined == "Voici la réponse."
+
+
+def test_filter_drops_unclosed_thought() -> None:
+    filter_ = ReasoningFilter()
+    emitted = filter_.feed("<|channel>thought\nraisonnement secret")
+    assert emitted == ""
+    assert filter_.in_thought
+    assert filter_.flush() == ""
+
+
+def test_filter_handles_marker_prefix_at_end() -> None:
+    filter_ = ReasoningFilter()
+    first = filter_.feed("Bonjour <|channel")
+    second = filter_.feed(">thought\nsecret<channel|> monde")
+    assert first == "Bonjour "
+    assert (first + second).strip() == "Bonjour  monde".strip()
+
+
+def test_chunker_splits_sentences() -> None:
+    chunker = SentenceChunker(min_chars=5)
+    assert chunker.feed("Bonjour tout le monde. Comment vas-tu ?") == [
+        "Bonjour tout le monde.",
+    ]
+    assert chunker.feed(" Je vais bien !") == ["Comment vas-tu ?"]
+    assert chunker.flush() == "Je vais bien !"
+
+
+def test_chunker_protects_abbreviations_and_decimals() -> None:
+    chunker = SentenceChunker(min_chars=4)
+    sentences = chunker.feed("M. Dupont arrive à 3.5 heures. Il repartira ensuite.")
+    assert sentences == ["M. Dupont arrive à 3.5 heures."]
+    assert chunker.flush() == "Il repartira ensuite."
+
+
+def test_chunker_keeps_closing_quotes() -> None:
+    chunker = SentenceChunker(min_chars=4)
+    assert chunker.feed("Il a dit « bonjour ». Puis il est parti.") == [
+        "Il a dit « bonjour »."
+    ]
+
+
+def test_chunker_forces_long_segment() -> None:
+    chunker = SentenceChunker(min_chars=5, max_chars=40)
+    sentences = chunker.feed("un deux trois quatre cinq six sept huit neuf dix onze douze")
+    assert sentences
+    assert all(len(sentence) <= 41 for sentence in sentences)
+    assert chunker.flush()

@@ -67,6 +67,11 @@ def wav_bytes(samples: np.ndarray, sample_rate: int) -> bytes:
     return buffer.getvalue()
 
 
+def pcm16_wav_bytes(pcm: bytes, sample_rate: int) -> bytes:
+    """Ajoute un en-tête WAV à du PCM16 LE mono."""
+    return wav_bytes(np.frombuffer(pcm, dtype="<i2"), sample_rate)
+
+
 def read_wav(data: bytes) -> tuple[np.ndarray, int]:
     """Lit un WAV PCM et renvoie des échantillons flottants mono."""
     with wave.open(io.BytesIO(data), "rb") as handle:

@@ -20,13 +20,19 @@
   "chat": {
     "welcome": "Hello. Everything runs on this Mac. Ask your question out loud or type it.",
     "you": "You",
-    "orbis": "Orbis"
+    "orbis": "Orbis",
+    "placeholder": "Type a message",
+    "send": "Send",
+    "thinking": "Orbis is thinking",
+    "metrics": "Answer in {total} s",
+    "metricsVoice": "Answer in {total} s, voice in {voice} s"
   },
   "nav": {
     "voices": "Voices"
   },
   "dock": {
-    "mic": "Start or stop the microphone",
+    "mic": "Start the microphone",
+    "micStop": "Stop the microphone",
     "mute": "Mute the voice",
     "hint": "Tap to speak, tap again to finish."
   },
@@ -38,7 +44,6 @@
     "language": "Interface language",
     "sttLocale": "Recognized language",
     "continuous": "Continuous listening",
-    "thinking": "Show reasoning",
     "audio": "Audio",
     "vad": "Voice sensitivity",
     "speed": "Speech speed",
@@ -62,9 +67,24 @@
   },
   "errors": {
     "network": "The local server is not responding.",
+    "connection": "The local server is unreachable. Check that it is running.",
     "save": "Could not save the settings.",
     "audio": "Audio playback failed.",
     "emptyText": "Type some text to read.",
-    "micPending": "Microphone capture arrives in the next step."
+    "micDenied": "Microphone access was denied. Allow Orbis in System Settings, Privacy and Security, Microphone.",
+    "speechPermission": "Speech recognition was denied. Allow Orbis in System Settings, Privacy and Security, Speech Recognition.",
+    "speechLocale": "This language is not supported by Apple speech recognition.",
+    "speechAsset": "The Apple speech model is not installed yet. Open System Settings to start the download.",
+    "speechUnavailable": "Speech recognition is not available.",
+    "helperMissing": "The speech helper is not installed. Run native/build.sh.",
+    "speechStart": "Speech recognition did not start.",
+    "speechTimeout": "Speech recognition returned no text.",
+    "mlxMissing": "The local Gemma server is missing. Run scripts/download_models.sh.",
+    "llmOffline": "Gemma is not responding on the local port.",
+    "llmStart": "The Gemma server did not start.",
+    "llmTimeout": "The Gemma server is taking too long to load.",
+    "llmFailed": "Gemma could not produce an answer.",
+    "ttsFailed": "Speech synthesis failed.",
+    "generic": "Something went wrong."
   }
 }

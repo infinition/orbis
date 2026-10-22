@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>fr</string>
+  <key>CFBundleExecutable</key>
+  <string>orbis-speech</string>
+  <key>CFBundleIdentifier</key>
+  <string>com.orbis.speech</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundleName</key>
+  <string>OrbisSpeech</string>
+  <key>CFBundleDisplayName</key>
+  <string>Orbis</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>0.1.0</string>
+  <key>CFBundleVersion</key>
+  <string>1</string>
+  <key>LSBackgroundOnly</key>
+  <true/>
+  <key>LSMinimumSystemVersion</key>
+  <string>27.0</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+  <key>NSSpeechRecognitionUsageDescription</key>
+  <string>Orbis transcrit votre voix localement pour comprendre vos questions.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Orbis écoute votre voix uniquement lorsque vous activez le microphone.</string>
+</dict>
+</plist>

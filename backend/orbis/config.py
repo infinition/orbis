@@ -18,6 +18,9 @@ LOG_DIR = DATA_DIR / "logs"
 TMP_DIR = DATA_DIR / "tmp"
 PIPER_DIR = DATA_DIR / "voices" / "piper"
 KOKORO_DIR = DATA_DIR / "voices" / "kokoro"
+SUPERTONIC_DIR = Path(
+    os.environ.get("ORBIS_SUPERTONIC_DIR", Path.home() / ".cache" / "supertonic3")
+).expanduser()
 SETTINGS_PATH = DATA_DIR / "settings.json"
 
 for directory in (DATA_DIR, LOG_DIR, TMP_DIR, PIPER_DIR, KOKORO_DIR):

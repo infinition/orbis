@@ -3,17 +3,38 @@
 from __future__ import annotations
 
 import json
+from contextlib import asynccontextmanager
 from typing import Any
+from urllib.parse import quote
 
-from fastapi import FastAPI, Query, Request
+from fastapi import FastAPI, Query, Request, WebSocket
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from . import __version__
-from .config import WEB_DIR, get_settings, update_settings
+from .audio import pcm16_wav_bytes
+from .config import WEB_DIR, get_settings, speech_helper_path, update_settings
+from .llm import get_manager
+from .tts.registry import VoiceUnavailable, get_registry
+from .ws import ConversationSession
 
-app = FastAPI(title="Orbis", version=__version__, docs_url=None, redoc_url=None)
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    yield
+    await get_registry().close()
+    await get_manager().shutdown()
+
+
+app = FastAPI(
+    title="Orbis",
+    version=__version__,
+    docs_url=None,
+    redoc_url=None,
+    lifespan=lifespan,
+)
 
 CSP_BASE = (
     "default-src 'self'; "
@@ -55,12 +76,17 @@ app.add_middleware(SecurityHeaders)
 @app.get("/api/health")
 async def health() -> dict[str, Any]:
     settings = get_settings()
+    registry = get_registry()
+    voices = await registry.voices()
     return {
         "status": "ok",
         "version": __version__,
         "language": settings.conversation.language,
         "components": {
             "server": "ready",
+            "llm": await get_manager().status(),
+            "tts": "ready" if voices else "unavailable",
+            "stt": "ready" if speech_helper_path().exists() else "missing",
         },
     }
 
@@ -74,6 +100,61 @@ async def read_settings() -> dict[str, Any]:
 async def write_settings(payload: dict[str, Any]) -> dict[str, Any]:
     settings = update_settings(payload)
     return settings.model_dump()
+
+
+class PreviewRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=600)
+    engine: str | None = None
+    voice: str | None = None
+    speed: float = Field(default=1.0, ge=0.6, le=1.6)
+
+
+@app.get("/api/tts/engines")
+async def tts_engines() -> dict[str, Any]:
+    registry = get_registry()
+    return {"engines": await registry.engine_statuses()}
+
+
+@app.get("/api/tts/voices")
+async def tts_voices() -> dict[str, Any]:
+    registry = get_registry()
+    voices = [voice.as_dict() for voice in await registry.voices()]
+    try:
+        engine, voice = await registry.default_selection()
+        default = {"engine": engine.id, "voice": voice}
+    except VoiceUnavailable:
+        default = {"engine": None, "voice": None}
+    return {"voices": voices, "default": default}
+
+
+@app.post("/api/tts/preview")
+async def tts_preview(payload: PreviewRequest) -> Response:
+    text = payload.text.strip()
+    if not text:
+        return JSONResponse({"error": "empty_text"}, status_code=422)
+    registry = get_registry()
+    try:
+        clip = await registry.synthesize(
+            text,
+            engine_id=payload.engine,
+            voice_id=payload.voice,
+            speed=payload.speed,
+        )
+    except VoiceUnavailable as error:
+        return JSONResponse({"error": error.code}, status_code=503)
+    wav = pcm16_wav_bytes(clip.pcm, clip.sample_rate)
+    return Response(
+        content=wav,
+        media_type="audio/wav",
+        headers={
+            "Cache-Control": "no-store",
+            "X-Orbis-Synthesis-Ms": f"{clip.latency_ms:.0f}",
+            "X-Orbis-Audio-Ms": f"{clip.duration_ms:.0f}",
+            "X-Orbis-Sample-Rate": str(clip.sample_rate),
+            "X-Orbis-Engine": clip.engine,
+            "X-Orbis-Voice": quote(clip.voice, safe=""),
+        },
+    )
 
 
 @app.get("/manifest.webmanifest")
@@ -130,6 +211,13 @@ async def manifest(lang: str = Query(default="fr")) -> Response:
         media_type="application/manifest+json",
         headers={"Cache-Control": "no-cache"},
     )
+
+
+@app.websocket("/ws")
+async def websocket_endpoint(websocket: WebSocket) -> None:
+    await websocket.accept()
+    session = ConversationSession(websocket)
+    await session.run()
 
 
 @app.get("/")
