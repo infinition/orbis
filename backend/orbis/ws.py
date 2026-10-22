@@ -279,6 +279,7 @@ class ConversationSession:
             if awake:
                 self._awake_until = 0.0
             elif not matched:
+                await self.send_json({"type": "wake_miss", "turn_id": turn})
                 await self.finish_voice_turn()
                 return
             elif not remainder:

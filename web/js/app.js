@@ -111,6 +111,16 @@ function setServerState(state) {
   setAppState(state);
 }
 
+function showWakeMiss(turn) {
+  const word = (settings?.stt?.wake_word || "Orbiss").split(",")[0].trim();
+  chat.clearPartial(turn);
+  chat.showStatus(t("chat.wakeMiss", { word }));
+  clearTimeout(wakeTimer);
+  wakeTimer = window.setTimeout(() => {
+    if (appState === "listening") chat.hideStatus();
+  }, 2800);
+}
+
 function showWakeCue(turn) {
   chat.clearPartial(turn);
   chat.showStatus(t("chat.wake"));
@@ -194,6 +204,9 @@ function handleEvent(event) {
       break;
     case "wake":
       showWakeCue(event.turn_id);
+      break;
+    case "wake_miss":
+      showWakeMiss(event.turn_id);
       break;
     case "assistant_delta":
       chat.appendAssistant(event.turn_id, event.text);

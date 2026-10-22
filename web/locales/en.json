@@ -25,6 +25,7 @@
     "send": "Send",
     "thinking": "Orbis is thinking",
     "wake": "Yes, I am listening. Go ahead.",
+    "wakeMiss": "Wake word not recognized. Say “{word}” to start a request.",
     "metrics": "Answer in {total} s",
     "metricsVoice": "Answer in {total} s, voice in {voice} s"
   },

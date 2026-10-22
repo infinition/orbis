@@ -25,6 +25,7 @@
     "send": "Envoyer",
     "thinking": "Orbis réfléchit",
     "wake": "Oui, je t'écoute. Pose ta question.",
+    "wakeMiss": "Mot d'éveil non reconnu. Dis « {word} » pour lancer une demande.",
     "metrics": "Réponse en {total} s",
     "metricsVoice": "Réponse en {total} s, voix en {voice} s"
   },
