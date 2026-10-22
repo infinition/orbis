@@ -24,7 +24,7 @@
     "placeholder": "Écris un message",
     "send": "Envoyer",
     "thinking": "Orbis réfléchit",
-    "wake": "Oui, je t'écoute.",
+    "wake": "Oui, je t'écoute. Pose ta question.",
     "metrics": "Réponse en {total} s",
     "metricsVoice": "Réponse en {total} s, voix en {voice} s"
   },
@@ -37,7 +37,8 @@
     "mute": "Couper la voix",
     "hint": "Appuie pour parler, appuie à nouveau pour terminer.",
     "hintWake": "Dis {word} pour lancer une demande.",
-    "hintWakeIdle": "Active le micro, puis dis {word} pour lancer une demande."
+    "hintWakeIdle": "Active le micro, puis dis {word} pour lancer une demande.",
+    "hintArmed": "Pose ta question."
   },
   "settings": {
     "open": "Ouvrir les réglages",

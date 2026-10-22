@@ -24,7 +24,7 @@
     "placeholder": "Type a message",
     "send": "Send",
     "thinking": "Orbis is thinking",
-    "wake": "Yes, I am listening.",
+    "wake": "Yes, I am listening. Go ahead.",
     "metrics": "Answer in {total} s",
     "metricsVoice": "Answer in {total} s, voice in {voice} s"
   },
@@ -37,7 +37,8 @@
     "mute": "Mute the voice",
     "hint": "Tap to speak, tap again to finish.",
     "hintWake": "Say {word} to start a request.",
-    "hintWakeIdle": "Turn on the microphone, then say {word} to start a request."
+    "hintWakeIdle": "Turn on the microphone, then say {word} to start a request.",
+    "hintArmed": "Go ahead with your question."
   },
   "settings": {
     "open": "Open settings",

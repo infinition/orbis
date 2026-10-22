@@ -58,6 +58,8 @@ let micToken = 0;
 let micLevel = 0;
 let pendingState = null;
 let wakeTimer = 0;
+let wakeArmedTimer = 0;
+let wakeArmedUntil = 0;
 let bargeRing = [];
 let bargeHot = 0;
 let bargeArmedAt = 0;
@@ -112,16 +114,26 @@ function setServerState(state) {
 function showWakeCue(turn) {
   chat.clearPartial(turn);
   chat.showStatus(t("chat.wake"));
+  wakeArmedUntil = performance.now() + 12000;
+  renderDockHint();
+  clearTimeout(wakeArmedTimer);
+  wakeArmedTimer = window.setTimeout(() => {
+    wakeArmedUntil = 0;
+    renderDockHint();
+  }, 12000);
   clearTimeout(wakeTimer);
   wakeTimer = window.setTimeout(() => {
     if (appState === "listening") chat.hideStatus();
-  }, 1600);
+  }, 4000);
 }
 
 function applyServerState(state, turn) {
   setServerState(state);
   if (state === "thinking" || state === "speaking") {
     clearTimeout(wakeTimer);
+    clearTimeout(wakeArmedTimer);
+    wakeArmedUntil = 0;
+    renderDockHint();
   }
   if (state === "thinking") {
     chat.showStatus(t("chat.thinking"));
@@ -271,6 +283,10 @@ function renderDockHint() {
   if (!els.dockHint) return;
   if (settings?.stt?.wake_enabled) {
     const word = (settings.stt.wake_word || "Orbiss").split(",")[0].trim();
+    if (micActive && performance.now() < wakeArmedUntil) {
+      els.dockHint.textContent = t("dock.hintArmed");
+      return;
+    }
     const key = micActive ? "dock.hintWake" : "dock.hintWakeIdle";
     els.dockHint.textContent = t(key, { word });
     return;

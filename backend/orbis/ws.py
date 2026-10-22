@@ -32,6 +32,7 @@ AUDIO_HEADER = struct.Struct(">BI")
 AUDIO_TYPE = 2
 PREROLL_FRAMES = 15
 HISTORY_LIMIT = 16
+WAKE_WINDOW_SECONDS = 12.0
 
 
 class ConversationSession:
@@ -52,6 +53,7 @@ class ConversationSession:
         self._stt_turn = 0
         self._stt_ended = 0.0
         self._wake_seen = False
+        self._awake_until = 0.0
         self._endpointer = Endpointer(sensitivity=settings.stt.vad_sensitivity)
         self._preroll: deque[bytes] = deque(maxlen=PREROLL_FRAMES)
         self._pcm_buffer = bytearray()
@@ -120,6 +122,7 @@ class ConversationSession:
     async def start_listening(self) -> None:
         logger.info("Micro actif")
         self._audio_active = True
+        self._awake_until = 0.0
         self._pcm_buffer.clear()
         self.reset_endpointer()
         await self.ensure_stt()
@@ -129,6 +132,7 @@ class ConversationSession:
     async def stop_listening(self) -> None:
         logger.info("Micro arrêté")
         self._audio_active = False
+        self._awake_until = 0.0
         self._pcm_buffer.clear()
         self._preroll.clear()
         if self._stt_turn:
@@ -177,7 +181,11 @@ class ConversationSession:
         if not self._stt_turn:
             return
         settings = get_settings()
-        if settings.stt.wake_enabled and not self._wake_seen:
+        if (
+            settings.stt.wake_enabled
+            and not self._wake_seen
+            and time.monotonic() >= self._awake_until
+        ):
             matched, _ = detect_wake(text, wake_phrases(settings.stt.wake_word))
             if not matched:
                 return
@@ -257,19 +265,24 @@ class ConversationSession:
         settings = get_settings()
         logger.info("Transcription tour %s: %r", turn, text)
         if settings.stt.wake_enabled:
+            awake = time.monotonic() < self._awake_until
             matched, remainder = detect_wake(
                 text, wake_phrases(settings.stt.wake_word)
             )
             logger.info(
-                "Mot d'éveil %r: reconnu=%s reste=%r",
+                "Mot d'éveil %r: reconnu=%s armé=%s reste=%r",
                 settings.stt.wake_word,
                 matched,
+                awake,
                 remainder,
             )
-            if not matched:
+            if awake:
+                self._awake_until = 0.0
+            elif not matched:
                 await self.finish_voice_turn()
                 return
-            if not remainder:
+            elif not remainder:
+                self._awake_until = time.monotonic() + WAKE_WINDOW_SECONDS
                 await self.send_json({"type": "wake", "turn_id": turn})
                 await self.finish_voice_turn()
                 return

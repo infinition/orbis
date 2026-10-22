@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from contextlib import asynccontextmanager
 from typing import Any
 from urllib.parse import quote
@@ -19,6 +20,13 @@ from .config import WEB_DIR, get_settings, speech_helper_path, update_settings
 from .llm import get_manager
 from .tts.registry import VoiceUnavailable, get_registry
 from .ws import ConversationSession
+
+logger = logging.getLogger("orbis")
+logger.setLevel(logging.INFO)
+if not logger.handlers:
+    handler = logging.StreamHandler()
+    handler.setFormatter(logging.Formatter("%(levelname)s %(name)s: %(message)s"))
+    logger.addHandler(handler)
 
 
 @asynccontextmanager
