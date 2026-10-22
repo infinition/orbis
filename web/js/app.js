@@ -297,6 +297,7 @@ function fillSettings(data) {
   els.settingSpeed.value = String(data.tts?.speed ?? 1);
   els.settingBargeIn.checked = Boolean(data.conversation?.barge_in);
   syncWakeInput();
+  if (micActive) armWakeSession();
   renderDockHint();
 }
 
