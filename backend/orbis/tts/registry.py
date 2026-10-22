@@ -10,6 +10,7 @@ from .base import AudioClip, TTSEngine, TTSVoice
 from .kokoro import KokoroEngine
 from .piper import PiperEngine
 from .supertonic import SupertonicEngine
+from .voicebox import VoiceboxEngine
 
 
 class VoiceUnavailable(RuntimeError):
@@ -25,6 +26,7 @@ class TTSRegistry:
             PiperEngine(),
             KokoroEngine(),
             SupertonicEngine(),
+            VoiceboxEngine(),
         ]
         self._by_id = {engine.id: engine for engine in self.engines}
         self._catalog: list[tuple[TTSEngine, list[TTSVoice]]] | None = None
@@ -33,6 +35,15 @@ class TTSRegistry:
     async def catalog(self, refresh: bool = False) -> list[tuple[TTSEngine, list[TTSVoice]]]:
         async with self._lock:
             if self._catalog is not None and not refresh:
+                for index, (engine, _) in enumerate(self._catalog):
+                    if not getattr(engine, "volatile", False):
+                        continue
+                    try:
+                        voices = await engine.list_voices()
+                    except Exception:
+                        engine.reason = engine.reason or "load_failed"
+                        voices = []
+                    self._catalog[index] = (engine, voices)
                 return self._catalog
             entries: list[tuple[TTSEngine, list[TTSVoice]]] = []
             for engine in self.engines:
@@ -45,8 +56,8 @@ class TTSRegistry:
             self._catalog = entries
             return entries
 
-    async def voices(self) -> list[TTSVoice]:
-        catalog = await self.catalog()
+    async def voices(self, refresh: bool = False) -> list[TTSVoice]:
+        catalog = await self.catalog(refresh=refresh)
         return [voice for engine, voices in catalog if engine.available for voice in voices]
 
     async def engine_statuses(self) -> list[dict]:

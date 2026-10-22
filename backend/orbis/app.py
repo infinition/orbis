@@ -116,9 +116,9 @@ async def tts_engines() -> dict[str, Any]:
 
 
 @app.get("/api/tts/voices")
-async def tts_voices() -> dict[str, Any]:
+async def tts_voices(refresh: bool = Query(default=False)) -> dict[str, Any]:
     registry = get_registry()
-    voices = [voice.as_dict() for voice in await registry.voices()]
+    voices = [voice.as_dict() for voice in await registry.voices(refresh=refresh)]
     try:
         engine, voice = await registry.default_selection()
         default = {"engine": engine.id, "voice": voice}

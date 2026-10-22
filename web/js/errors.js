@@ -21,6 +21,9 @@ const KEYS = {
   llm_failed: "errors.llmFailed",
   turn_failed: "errors.generic",
   tts_failed: "errors.ttsFailed",
+  voicebox_unavailable: "errors.voiceboxUnavailable",
+  voicebox_invalid_audio: "errors.voiceboxUnavailable",
+  voicebox_failed: "errors.voiceboxUnavailable",
   empty_text: "errors.emptyText",
 };
 
@@ -29,6 +32,7 @@ export function errorMessage(code) {
   if (KEYS[code]) return t(KEYS[code]);
   if (code.startsWith("llm_http_")) return t("errors.llmFailed");
   if (code.startsWith("speech_")) return t("errors.speechUnavailable");
+  if (code.startsWith("voicebox_")) return t("errors.voiceboxUnavailable");
   if (code.startsWith("voice_")) return t("errors.ttsFailed");
   return t("errors.generic");
 }

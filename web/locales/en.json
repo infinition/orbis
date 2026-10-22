@@ -90,6 +90,7 @@
     "llmTimeout": "The Gemma server is taking too long to load.",
     "llmFailed": "Gemma could not produce an answer.",
     "ttsFailed": "Speech synthesis failed.",
+    "voiceboxUnavailable": "Voicebox is not responding. Open the app and check that the model is loaded.",
     "generic": "Something went wrong."
   }
 }

@@ -381,9 +381,9 @@ async function loadVoices() {
   loading.textContent = t("voices.loading");
   els.voicesList.append(loading);
   try {
-    const response = await fetch("/api/tts/voices", {
+    const response = await fetch("/api/tts/voices?refresh=1", {
       headers: { Accept: "application/json" },
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(20000),
     });
     if (!response.ok) throw new Error("voices");
     const data = await response.json();
@@ -420,7 +420,16 @@ async function previewVoice(voice, button) {
         speed: Number(els.settingSpeed.value) || 1,
       }),
     });
-    if (!response.ok) throw new Error("preview");
+    if (!response.ok) {
+      let code = "tts_failed";
+      try {
+        const data = await response.json();
+        if (data?.error) code = data.error;
+      } catch {
+        /* réponse sans code */
+      }
+      throw new Error(code);
+    }
     const blob = await response.blob();
     const elapsed = Math.round(performance.now() - started);
 
@@ -439,8 +448,8 @@ async function previewVoice(voice, button) {
     await previewAudio.play();
     const sub = button.parentElement?.querySelector(".voice-sub");
     if (sub) sub.textContent = `${voice.engine || ""} · ${voice.locale || ""} · ${elapsed} ms`;
-  } catch {
-    showToast(t("errors.audio"));
+  } catch (error) {
+    showToast(errorMessage(error.message) || t("errors.audio"));
   } finally {
     button.disabled = false;
     button.textContent = original;
@@ -643,7 +652,7 @@ function bindEvents() {
 
   els.voicesOpen.addEventListener("click", () => {
     openDialog(els.voicesDialog);
-    if (!voices.length) loadVoices();
+    loadVoices();
   });
   els.voicesClose.addEventListener("click", () => els.voicesDialog.close());
   els.voicesRead.addEventListener("click", () => {
