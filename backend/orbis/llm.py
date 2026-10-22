@@ -11,7 +11,7 @@ from typing import Any
 
 import httpx
 
-from .config import LOG_DIR, get_settings, llm_base_url
+from .config import LOG_DIR, Settings, get_settings, llm_base_url
 
 
 class LLMError(RuntimeError):
@@ -34,6 +34,9 @@ class MLXServerManager:
             return False
 
     async def status(self) -> str:
+        settings = get_settings().llm
+        if settings.provider == "deepseek":
+            return "ready" if settings.deepseek_api_key else "missing_key"
         if await self._probe():
             return "ready"
         if self._process is not None and self._process.returncode is None:
@@ -102,7 +105,11 @@ class GemmaClient:
     def __init__(self, manager: MLXServerManager) -> None:
         self.manager = manager
 
-    def _payload(self, messages: list[dict[str, str]], settings) -> dict[str, Any]:
+    def _payload(
+        self,
+        messages: list[dict[str, str]],
+        settings: Settings,
+    ) -> dict[str, Any]:
         return {
             "model": settings.llm.model,
             "messages": messages,
@@ -113,9 +120,79 @@ class GemmaClient:
             "chat_template_kwargs": {"enable_thinking": settings.llm.thinking},
         }
 
+    async def _stream_sse(self, response: httpx.Response) -> AsyncIterator[str]:
+        async for line in response.aiter_lines():
+            if not line or not line.startswith("data:"):
+                continue
+            data = line[5:].strip()
+            if not data:
+                continue
+            if data == "[DONE]":
+                return
+            try:
+                event = json.loads(data)
+            except json.JSONDecodeError:
+                continue
+            choices = event.get("choices") or []
+            if not choices:
+                continue
+            delta = choices[0].get("delta") or {}
+            content = delta.get("content")
+            if content:
+                yield content
+
+    async def _stream_deepseek(
+        self,
+        messages: list[dict[str, str]],
+        settings: Settings,
+    ) -> AsyncIterator[str]:
+        key = settings.llm.deepseek_api_key.strip()
+        if not key:
+            raise LLMError("llm_key_missing")
+        base = settings.llm.deepseek_base_url.rstrip("/")
+        url = f"{base}/chat/completions"
+        payload = {
+            "model": settings.llm.deepseek_model,
+            "messages": messages,
+            "stream": True,
+            "max_tokens": settings.llm.max_tokens,
+            "temperature": settings.llm.temperature,
+            "top_p": 0.95,
+        }
+        headers = {
+            "Authorization": f"Bearer {key}",
+            "Accept": "text/event-stream",
+        }
+        timeout = httpx.Timeout(connect=10.0, read=180.0, write=30.0, pool=10.0)
+        try:
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                async with client.stream(
+                    "POST", url, headers=headers, json=payload
+                ) as response:
+                    if response.status_code in {401, 403}:
+                        await response.aread()
+                        raise LLMError("llm_key_invalid")
+                    if response.status_code == 402:
+                        await response.aread()
+                        raise LLMError("llm_credit")
+                    if response.status_code == 429:
+                        await response.aread()
+                        raise LLMError("llm_busy")
+                    if response.status_code != 200:
+                        await response.aread()
+                        raise LLMError(f"llm_http_{response.status_code}")
+                    async for content in self._stream_sse(response):
+                        yield content
+        except httpx.HTTPError as error:
+            raise LLMError("deepseek_unreachable") from error
+
     async def stream(self, messages: list[dict[str, str]]) -> AsyncIterator[str]:
-        await self.manager.ensure()
         settings = get_settings()
+        if settings.llm.provider == "deepseek":
+            async for content in self._stream_deepseek(messages, settings):
+                yield content
+            return
+        await self.manager.ensure()
         url = f"{llm_base_url()}/chat/completions"
         payload = self._payload(messages, settings)
         timeout = httpx.Timeout(connect=10.0, read=180.0, write=30.0, pool=10.0)
@@ -131,25 +208,8 @@ class GemmaClient:
                     if response.status_code != 200:
                         await response.aread()
                         raise LLMError(f"llm_http_{response.status_code}")
-                    async for line in response.aiter_lines():
-                        if not line or not line.startswith("data:"):
-                            continue
-                        data = line[5:].strip()
-                        if not data or data == "[DONE]":
-                            if data == "[DONE]":
-                                return
-                            continue
-                        try:
-                            event = json.loads(data)
-                        except json.JSONDecodeError:
-                            continue
-                        choices = event.get("choices") or []
-                        if not choices:
-                            continue
-                        delta = choices[0].get("delta") or {}
-                        content = delta.get("content")
-                        if content:
-                            yield content
+                    async for content in self._stream_sse(response):
+                        yield content
                     return
         raise LLMError("llm_stream_failed")
 

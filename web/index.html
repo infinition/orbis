@@ -27,7 +27,7 @@
         <div class="brand">
           <span class="brand-mark" aria-hidden="true"></span>
           <span class="brand-name">Orbis</span>
-          <span class="brand-local" data-i18n="app.local">local</span>
+          <span class="brand-local" id="brand-provider" data-i18n="app.local">local</span>
         </div>
         <div class="topbar-actions">
           <span id="status-pill" class="status-pill" data-state="idle">
@@ -270,6 +270,43 @@
               placeholder="Orbiss"
             />
           </label>
+        </section>
+
+        <section class="field-group">
+          <h3 data-i18n="settings.brain">Cerveau</h3>
+          <label class="field">
+            <span data-i18n="settings.provider">Fournisseur</span>
+            <select id="setting-provider" name="llm_provider">
+              <option value="local" data-i18n="settings.providerLocal">Gemma local</option>
+              <option value="deepseek" data-i18n="settings.providerDeepseek">DeepSeek V4 Flash</option>
+            </select>
+          </label>
+          <label class="field">
+            <span data-i18n="settings.apiKey">Clé API DeepSeek</span>
+            <input
+              id="setting-api-key"
+              class="text-input"
+              type="password"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+              data-i18n-placeholder="settings.apiKeyPlaceholder"
+              placeholder="sk-..."
+            />
+          </label>
+          <p class="field-note" id="setting-api-key-state"></p>
+          <p class="field-note" data-i18n="settings.apiKeyNote">
+            DeepSeek envoie le texte de la conversation à son API. La voix reste traitée sur ce Mac.
+          </p>
+          <button
+            id="setting-api-key-clear"
+            class="text-btn"
+            type="button"
+            data-i18n="settings.apiKeyClear"
+            hidden
+          >
+            Effacer la clé
+          </button>
         </section>
 
         <section class="field-group">

@@ -1,8 +1,9 @@
 {
   "app": {
     "title": "Orbis",
-    "description": "Assistant vocal local avec Gemma et la reconnaissance vocale d'Apple",
-    "local": "local"
+    "description": "Assistant vocal avec Gemma local ou DeepSeek, et la reconnaissance vocale d'Apple",
+    "local": "local",
+    "deepseek": "DeepSeek"
   },
   "status": {
     "idle": "En veille",
@@ -18,7 +19,7 @@
     "speaking": "Je te réponds."
   },
   "chat": {
-    "welcome": "Bonjour. Je tourne entièrement sur ce Mac. Pose ta question à voix haute ou écris-la.",
+    "welcome": "Bonjour. Pose ta question à voix haute ou écris-la. La reconnaissance et la synthèse vocales restent sur ce Mac.",
     "you": "Toi",
     "orbis": "Orbis",
     "placeholder": "Écris un message",
@@ -52,6 +53,19 @@
     "wake": "Mot d'éveil",
     "wakeWord": "Phrase d'éveil",
     "wakePlaceholder": "Orbiss",
+    "brain": "Cerveau",
+    "provider": "Fournisseur",
+    "providerLocal": "Gemma local",
+    "providerDeepseek": "DeepSeek V4 Flash",
+    "apiKey": "Clé API DeepSeek",
+    "apiKeyPlaceholder": "sk-...",
+    "apiKeySavedPlaceholder": "Clé enregistrée",
+    "apiKeyStored": "Une clé est enregistrée sur ce Mac.",
+    "apiKeyMissing": "Aucune clé enregistrée. DeepSeek en a besoin pour répondre.",
+    "apiKeyEmpty": "La clé sera utilisée quand DeepSeek sera sélectionné.",
+    "apiKeyNote": "DeepSeek envoie le texte de la conversation à son API. La voix reste traitée sur ce Mac.",
+    "apiKeyClear": "Effacer la clé",
+    "apiKeyCleared": "Clé API effacée.",
     "audio": "Audio",
     "vad": "Sensibilité de la voix",
     "speed": "Vitesse de parole",
@@ -93,6 +107,11 @@
     "llmTimeout": "Le serveur Gemma met trop de temps à charger.",
     "llmFailed": "Gemma n'a pas pu produire de réponse.",
     "ttsFailed": "La synthèse vocale a échoué.",
+    "llmKeyMissing": "Ajoute une clé API DeepSeek dans les réglages.",
+    "llmKeyInvalid": "La clé API DeepSeek est refusée.",
+    "llmCredit": "Le compte DeepSeek n'a plus de crédit.",
+    "llmBusy": "DeepSeek est temporairement surchargé. Réessaie dans un instant.",
+    "deepseekUnreachable": "L'API DeepSeek est injoignable. Vérifie la connexion réseau.",
     "voiceboxUnavailable": "Voicebox ne répond pas. Ouvre l'application et vérifie que le modèle est chargé.",
     "generic": "Une erreur est survenue."
   }

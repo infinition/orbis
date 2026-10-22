@@ -1,8 +1,9 @@
 {
   "app": {
     "title": "Orbis",
-    "description": "Local voice assistant with Gemma and Apple speech recognition",
-    "local": "local"
+    "description": "Voice assistant with local Gemma or DeepSeek, and Apple speech recognition",
+    "local": "local",
+    "deepseek": "DeepSeek"
   },
   "status": {
     "idle": "Idle",
@@ -18,7 +19,7 @@
     "speaking": "Here is my answer."
   },
   "chat": {
-    "welcome": "Hello. Everything runs on this Mac. Ask your question out loud or type it.",
+    "welcome": "Hello. Ask your question out loud or type it. Speech recognition and synthesis stay on this Mac.",
     "you": "You",
     "orbis": "Orbis",
     "placeholder": "Type a message",
@@ -52,6 +53,19 @@
     "wake": "Wake word",
     "wakeWord": "Wake phrase",
     "wakePlaceholder": "Orbiss",
+    "brain": "Model",
+    "provider": "Provider",
+    "providerLocal": "Local Gemma",
+    "providerDeepseek": "DeepSeek V4 Flash",
+    "apiKey": "DeepSeek API key",
+    "apiKeyPlaceholder": "sk-...",
+    "apiKeySavedPlaceholder": "Saved key",
+    "apiKeyStored": "A key is saved on this Mac.",
+    "apiKeyMissing": "No key saved. DeepSeek needs one to answer.",
+    "apiKeyEmpty": "The key is used when DeepSeek is selected.",
+    "apiKeyNote": "DeepSeek sends the conversation text to its API. Speech stays on this Mac.",
+    "apiKeyClear": "Clear key",
+    "apiKeyCleared": "API key cleared.",
     "audio": "Audio",
     "vad": "Voice sensitivity",
     "speed": "Speech speed",
@@ -93,6 +107,11 @@
     "llmTimeout": "The Gemma server is taking too long to load.",
     "llmFailed": "Gemma could not produce an answer.",
     "ttsFailed": "Speech synthesis failed.",
+    "llmKeyMissing": "Add a DeepSeek API key in the settings.",
+    "llmKeyInvalid": "The DeepSeek API key was rejected.",
+    "llmCredit": "The DeepSeek account has no credit left.",
+    "llmBusy": "DeepSeek is temporarily overloaded. Try again in a moment.",
+    "deepseekUnreachable": "The DeepSeek API is unreachable. Check the network connection.",
     "voiceboxUnavailable": "Voicebox is not responding. Open the app and check that the model is loaded.",
     "generic": "Something went wrong."
   }

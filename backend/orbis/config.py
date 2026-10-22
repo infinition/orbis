@@ -35,12 +35,17 @@ class STTSettings(BaseModel):
 
 
 class LLMSettings(BaseModel):
+    provider: Literal["local", "deepseek"] = "local"
     model: str = "mlx-community/gemma-4-e4b-it-4bit"
     base_url: str | None = None
     port: int = Field(default=8080, ge=1024, le=65535)
     temperature: float = Field(default=0.6, ge=0.0, le=2.0)
     max_tokens: int = Field(default=320, ge=32, le=2048)
     thinking: bool = False
+    # Identifiant officiel de DeepSeek V4 Flash, l'alias deepseek-v4-flash reste accepté.
+    deepseek_model: str = "deepseek-flash"
+    deepseek_base_url: str = "https://api.deepseek.com"
+    deepseek_api_key: str = ""
 
 
 class TTSSettings(BaseModel):
@@ -95,6 +100,9 @@ def _apply_env(settings: Settings) -> Settings:
     settings.stt.vad_sensitivity = _env_float(
         "ORBIS_VAD_SENSITIVITY", settings.stt.vad_sensitivity
     )
+    settings.llm.provider = os.environ.get(
+        "ORBIS_LLM_PROVIDER", settings.llm.provider
+    )
     settings.llm.model = os.environ.get("ORBIS_LLM_MODEL", settings.llm.model)
     settings.llm.base_url = os.environ.get("ORBIS_LLM_BASE_URL", settings.llm.base_url)
     settings.llm.port = _env_int("ORBIS_LLM_PORT", settings.llm.port)
@@ -103,6 +111,15 @@ def _apply_env(settings: Settings) -> Settings:
         "true",
         "yes",
     }
+    settings.llm.deepseek_model = os.environ.get(
+        "ORBIS_DEEPSEEK_MODEL", settings.llm.deepseek_model
+    )
+    settings.llm.deepseek_base_url = os.environ.get(
+        "ORBIS_DEEPSEEK_BASE_URL", settings.llm.deepseek_base_url
+    )
+    settings.llm.deepseek_api_key = os.environ.get(
+        "ORBIS_DEEPSEEK_API_KEY", settings.llm.deepseek_api_key
+    )
     settings.tts.engine = os.environ.get("ORBIS_TTS_ENGINE", settings.tts.engine)
     settings.tts.voice = os.environ.get("ORBIS_TTS_VOICE", settings.tts.voice)
     return settings
@@ -135,6 +152,10 @@ def save_settings(settings: Settings) -> None:
         SETTINGS_PATH.write_text(
             settings.model_dump_json(indent=2) + "\n", encoding="utf-8"
         )
+        try:
+            SETTINGS_PATH.chmod(0o600)
+        except OSError:
+            pass
 
 
 def update_settings(patch: dict) -> Settings:

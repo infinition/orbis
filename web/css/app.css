@@ -768,6 +768,13 @@ button {
   gap: 16px;
 }
 
+.field-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 .field select {
   width: 100%;
   padding: 9px 11px;

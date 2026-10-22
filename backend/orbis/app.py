@@ -16,7 +16,13 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from . import __version__
 from .audio import pcm16_wav_bytes
-from .config import WEB_DIR, get_settings, speech_helper_path, update_settings
+from .config import (
+    WEB_DIR,
+    get_settings,
+    save_settings,
+    speech_helper_path,
+    update_settings,
+)
 from .llm import get_manager
 from .tts.registry import VoiceUnavailable, get_registry
 from .ws import ConversationSession
@@ -99,15 +105,39 @@ async def health() -> dict[str, Any]:
     }
 
 
+def public_settings() -> dict[str, Any]:
+    data = get_settings().model_dump()
+    llm = data.get("llm", {})
+    llm["deepseek_api_key_set"] = bool(llm.get("deepseek_api_key"))
+    llm["deepseek_api_key"] = ""
+    return data
+
+
 @app.get("/api/settings")
 async def read_settings() -> dict[str, Any]:
-    return get_settings().model_dump()
+    return public_settings()
 
 
 @app.put("/api/settings")
 async def write_settings(payload: dict[str, Any]) -> dict[str, Any]:
-    settings = update_settings(payload)
-    return settings.model_dump()
+    llm = payload.get("llm")
+    if isinstance(llm, dict):
+        llm.pop("deepseek_api_key_set", None)
+        key = llm.get("deepseek_api_key")
+        if key is None or (isinstance(key, str) and not key.strip()):
+            llm.pop("deepseek_api_key", None)
+        elif isinstance(key, str):
+            llm["deepseek_api_key"] = key.strip()
+    update_settings(payload)
+    return public_settings()
+
+
+@app.delete("/api/settings/llm-key")
+async def delete_llm_key() -> dict[str, Any]:
+    settings = get_settings().model_copy(deep=True)
+    settings.llm.deepseek_api_key = ""
+    save_settings(settings)
+    return public_settings()
 
 
 class PreviewRequest(BaseModel):

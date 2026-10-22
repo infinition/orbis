@@ -36,10 +36,13 @@ def test_locale_values_are_translated() -> None:
         not in {
             "app.title",
             "app.local",
+            "app.deepseek",
             "chat.orbis",
             "settings.audio",
             "settings.conversation",
             "settings.wakePlaceholder",
+            "settings.apiKeyPlaceholder",
+            "settings.providerDeepseek",
         }
     }
     assert not identical, f"valeurs identiques: {sorted(identical)}"

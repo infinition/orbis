@@ -10,6 +10,7 @@ const els = {
   orb: document.getElementById("orb"),
   orbCaption: document.getElementById("orb-caption"),
   statusPill: document.getElementById("status-pill"),
+  brandProvider: document.getElementById("brand-provider"),
   dockHint: document.getElementById("dock-hint"),
   statusLabel: document.getElementById("status-label"),
   language: document.getElementById("language-select"),
@@ -22,6 +23,10 @@ const els = {
   settingContinuous: document.getElementById("setting-continuous"),
   settingWake: document.getElementById("setting-wake"),
   settingWakeWord: document.getElementById("setting-wake-word"),
+  settingProvider: document.getElementById("setting-provider"),
+  settingApiKey: document.getElementById("setting-api-key"),
+  settingApiKeyState: document.getElementById("setting-api-key-state"),
+  settingApiKeyClear: document.getElementById("setting-api-key-clear"),
   settingVad: document.getElementById("setting-vad"),
   settingSpeed: document.getElementById("setting-speed"),
   settingBargeIn: document.getElementById("setting-barge-in"),
@@ -293,10 +298,14 @@ function fillSettings(data) {
   els.settingContinuous.checked = Boolean(data.conversation?.continuous);
   els.settingWake.checked = Boolean(data.stt?.wake_enabled);
   els.settingWakeWord.value = data.stt?.wake_word || "";
+  els.settingProvider.value = data.llm?.provider || "local";
+  renderProviderBadge(data.llm?.provider || "local");
+  els.settingApiKey.value = "";
   els.settingVad.value = String(data.stt?.vad_sensitivity ?? 0.5);
   els.settingSpeed.value = String(data.tts?.speed ?? 1);
   els.settingBargeIn.checked = Boolean(data.conversation?.barge_in);
   syncWakeInput();
+  syncLlmInputs();
   if (micActive) armWakeSession();
   renderDockHint();
 }
@@ -318,6 +327,27 @@ function renderDockHint() {
 
 function syncWakeInput() {
   els.settingWakeWord.disabled = !els.settingWake.checked;
+}
+
+function renderProviderBadge(provider) {
+  if (!els.brandProvider) return;
+  const key = provider === "deepseek" ? "app.deepseek" : "app.local";
+  els.brandProvider.dataset.i18n = key;
+  els.brandProvider.textContent = t(key);
+}
+
+function syncLlmInputs() {
+  const deepseek = els.settingProvider.value === "deepseek";
+  const hasKey = Boolean(settings?.llm?.deepseek_api_key_set);
+  if (els.settingApiKeyState) {
+    els.settingApiKeyState.textContent = hasKey
+      ? t("settings.apiKeyStored")
+      : t(deepseek ? "settings.apiKeyMissing" : "settings.apiKeyEmpty");
+  }
+  els.settingApiKeyClear.hidden = !hasKey;
+  els.settingApiKey.placeholder = hasKey
+    ? t("settings.apiKeySavedPlaceholder")
+    : "sk-...";
 }
 
 async function loadSettings() {
@@ -345,9 +375,36 @@ async function patchSettings(patch) {
   return data;
 }
 
+async function clearApiKey() {
+  try {
+    const response = await fetch("/api/settings/llm-key", {
+      method: "DELETE",
+      headers: { Accept: "application/json" },
+    });
+    if (!response.ok) throw new Error("settings");
+    fillSettings(await response.json());
+    showToast(t("settings.apiKeyCleared"));
+  } catch {
+    showToast(t("errors.save"));
+  }
+}
+
 async function saveSettings(event) {
   event.preventDefault();
   const language = els.settingLanguage.value;
+  const provider = els.settingProvider.value;
+  const apiKey = els.settingApiKey.value.trim();
+  if (
+    provider === "deepseek" &&
+    !apiKey &&
+    !settings?.llm?.deepseek_api_key_set
+  ) {
+    showToast(t("errors.llmKeyMissing"));
+    els.settingApiKey.focus();
+    return;
+  }
+  const llm = { provider };
+  if (apiKey) llm.deepseek_api_key = apiKey;
   try {
     await patchSettings({
       conversation: {
@@ -361,6 +418,7 @@ async function saveSettings(event) {
         wake_enabled: els.settingWake.checked,
         wake_word: els.settingWakeWord.value.trim() || "Orbiss",
       },
+      llm,
       tts: { speed: Number(els.settingSpeed.value) },
     });
     if (language !== getLanguage()) await setLanguage(language);
@@ -691,6 +749,8 @@ function bindEvents() {
   els.settingsOpen.addEventListener("click", () => openDialog(els.settingsDialog));
   els.settingsClose.addEventListener("click", () => els.settingsDialog.close());
   els.settingsForm.addEventListener("submit", saveSettings);
+  els.settingProvider.addEventListener("change", syncLlmInputs);
+  els.settingApiKeyClear.addEventListener("click", clearApiKey);
 
   els.voicesOpen.addEventListener("click", () => {
     openDialog(els.voicesDialog);
@@ -757,6 +817,7 @@ function bindEvents() {
     );
     autoGrow();
     renderDockHint();
+    syncLlmInputs();
     syncManifest();
   });
 
