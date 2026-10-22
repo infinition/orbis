@@ -24,6 +24,7 @@
     "placeholder": "Type a message",
     "send": "Send",
     "thinking": "Orbis is thinking",
+    "wake": "Yes, I am listening.",
     "metrics": "Answer in {total} s",
     "metricsVoice": "Answer in {total} s, voice in {voice} s"
   },
@@ -44,6 +45,9 @@
     "language": "Interface language",
     "sttLocale": "Recognized language",
     "continuous": "Continuous listening",
+    "wake": "Wake word",
+    "wakeWord": "Wake phrase",
+    "wakePlaceholder": "Orbiss",
     "audio": "Audio",
     "vad": "Voice sensitivity",
     "speed": "Speech speed",

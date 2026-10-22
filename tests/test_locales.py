@@ -39,6 +39,7 @@ def test_locale_values_are_translated() -> None:
             "chat.orbis",
             "settings.audio",
             "settings.conversation",
+            "settings.wakePlaceholder",
         }
     }
     assert not identical, f"valeurs identiques: {sorted(identical)}"

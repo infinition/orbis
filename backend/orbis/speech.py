@@ -1,6 +1,9 @@
-"""Filtrage du raisonnement et découpage en phrases."""
+"""Filtrage du raisonnement, découpage et mot d'éveil."""
 
 from __future__ import annotations
+
+import re
+import unicodedata
 
 THOUGHT_OPEN = "<|channel>thought"
 THOUGHT_CLOSE = "<channel|>"
@@ -30,6 +33,49 @@ ABBREVIATIONS = {
 TERMINALS = ".!?…"
 CLOSERS = "\"»”’)]}"
 SOFT_BREAKS = " :;,"
+
+
+def normalize_text(text: str) -> str:
+    """Minuscules, sans accents ni ponctuation, espaces normalisés."""
+    decomposed = unicodedata.normalize("NFD", text.lower())
+    letters = "".join(
+        character
+        for character in decomposed
+        if unicodedata.category(character) != "Mn"
+    )
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", letters).split())
+
+
+def wake_phrases(value: str | None) -> list[str]:
+    """Liste de variantes du mot d'éveil, sans espaces internes."""
+    parts = re.split(r"[,;\n]+", value or "")
+    phrases: list[str] = []
+    for part in parts:
+        normalized = normalize_text(part).replace(" ", "")
+        if not normalized:
+            continue
+        phrases.append(normalized)
+        if normalized.endswith("ss"):
+            phrases.append(normalized[:-1])
+    return phrases or ["orbis", "orbiss"]
+
+
+def detect_wake(text: str, phrases: list[str]) -> tuple[bool, str]:
+    """Repère le mot d'éveil et renvoie le reste de la phrase normalisé."""
+    normalized = normalize_text(text)
+    if not normalized:
+        return False, ""
+    best: re.Match[str] | None = None
+    for phrase in phrases:
+        pattern = r"\s*".join(re.escape(character) for character in phrase)
+        match = re.search(rf"(?:^|\s){pattern}(?=\s|$)", normalized)
+        if match is None:
+            continue
+        if best is None or match.start() < best.start():
+            best = match
+    if best is None:
+        return False, ""
+    return True, normalized[best.end() :].strip()
 
 
 def _prefix_len(value: str, marker: str) -> int:

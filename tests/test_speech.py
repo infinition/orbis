@@ -1,4 +1,9 @@
-from orbis.speech import ReasoningFilter, SentenceChunker
+from orbis.speech import (
+    ReasoningFilter,
+    SentenceChunker,
+    detect_wake,
+    wake_phrases,
+)
 
 
 def test_filter_keeps_plain_text() -> None:
@@ -66,3 +71,37 @@ def test_chunker_forces_long_segment() -> None:
     assert sentences
     assert all(len(sentence) <= 41 for sentence in sentences)
     assert chunker.flush()
+
+
+def test_wake_phrases_expands_spelling() -> None:
+    assert wake_phrases("Orbiss") == ["orbiss", "orbis"]
+    assert wake_phrases("Orbiss, Hé Orbis") == [
+        "orbiss",
+        "orbis",
+        "heorbis",
+    ]
+
+
+def test_detect_wake_with_accents_and_punctuation() -> None:
+    matched, remainder = detect_wake(
+        "Orbiss, quelle heure est-il ?", wake_phrases("Orbiss")
+    )
+    assert matched
+    assert remainder == "quelle heure est il"
+
+
+def test_detect_wake_accepts_spaced_spelling() -> None:
+    matched, remainder = detect_wake("Or bis, mets la musique", ["orbis"])
+    assert matched
+    assert remainder == "mets la musique"
+
+
+def test_detect_wake_rejects_unrelated_speech() -> None:
+    matched, _ = detect_wake("Quelle heure est-il ?", wake_phrases("Orbiss"))
+    assert not matched
+
+
+def test_detect_wake_alone_has_empty_remainder() -> None:
+    matched, remainder = detect_wake("Orbiss.", wake_phrases("Orbiss"))
+    assert matched
+    assert remainder == ""

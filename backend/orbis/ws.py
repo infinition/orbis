@@ -22,7 +22,7 @@ from .audio import (
 )
 from .config import get_settings, load_prompt
 from .llm import LLMError, get_llm
-from .speech import ReasoningFilter, SentenceChunker
+from .speech import ReasoningFilter, SentenceChunker, detect_wake, wake_phrases
 from .stt import SpeechClient, SpeechError
 from .tts.registry import VoiceUnavailable, get_registry
 
@@ -51,6 +51,7 @@ class ConversationSession:
         self._stt_error: str | None = None
         self._stt_turn = 0
         self._stt_ended = 0.0
+        self._wake_seen = False
         self._endpointer = Endpointer(sensitivity=settings.stt.vad_sensitivity)
         self._preroll: deque[bytes] = deque(maxlen=PREROLL_FRAMES)
         self._pcm_buffer = bytearray()
@@ -171,10 +172,17 @@ class ConversationSession:
         self._stt = client
 
     async def on_partial(self, text: str) -> None:
-        if self._stt_turn:
-            await self.send_json(
-                {"type": "partial", "turn_id": self._stt_turn, "text": text}
-            )
+        if not self._stt_turn:
+            return
+        settings = get_settings()
+        if settings.stt.wake_enabled and not self._wake_seen:
+            matched, _ = detect_wake(text, wake_phrases(settings.stt.wake_word))
+            if not matched:
+                return
+            self._wake_seen = True
+        await self.send_json(
+            {"type": "partial", "turn_id": self._stt_turn, "text": text}
+        )
 
     async def on_audio(self, payload: bytes) -> None:
         if not self._audio_active or self._processing:
@@ -211,6 +219,7 @@ class ConversationSession:
             return
         self._turn += 1
         self._stt_turn = self._turn
+        self._wake_seen = False
         await self.set_state("listening", self._turn)
         try:
             await client.begin(self._stt_turn)
@@ -242,6 +251,18 @@ class ConversationSession:
             return
         except asyncio.CancelledError:
             raise
+        settings = get_settings()
+        if settings.stt.wake_enabled:
+            matched, remainder = detect_wake(
+                text, wake_phrases(settings.stt.wake_word)
+            )
+            if not matched:
+                await self.finish_voice_turn()
+                return
+            if not remainder:
+                await self.send_json({"type": "wake", "turn_id": turn})
+                await self.finish_voice_turn()
+                return
         await self.send_json({"type": "final", "turn_id": turn, "text": text})
         if not text.strip():
             await self.finish_voice_turn()

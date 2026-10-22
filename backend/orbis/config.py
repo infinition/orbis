@@ -30,6 +30,8 @@ for directory in (DATA_DIR, LOG_DIR, TMP_DIR, PIPER_DIR, KOKORO_DIR):
 class STTSettings(BaseModel):
     locale: str = "fr-FR"
     vad_sensitivity: float = Field(default=0.5, ge=0.0, le=1.0)
+    wake_enabled: bool = False
+    wake_word: str = Field(default="Orbiss", max_length=80)
 
 
 class LLMSettings(BaseModel):
@@ -50,7 +52,7 @@ class TTSSettings(BaseModel):
 class ConversationSettings(BaseModel):
     language: Literal["fr", "en"] = "fr"
     auto_speak: bool = True
-    barge_in: bool = False
+    barge_in: bool = True
     continuous: bool = True
 
 

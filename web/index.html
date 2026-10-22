@@ -253,6 +253,23 @@
             <span data-i18n="settings.continuous">Écoute continue</span>
             <input id="setting-continuous" type="checkbox" name="continuous" />
           </label>
+          <label class="field field-row">
+            <span data-i18n="settings.wake">Mot d'éveil</span>
+            <input id="setting-wake" type="checkbox" name="wake_enabled" />
+          </label>
+          <label class="field">
+            <span data-i18n="settings.wakeWord">Phrase d'éveil</span>
+            <input
+              id="setting-wake-word"
+              class="text-input"
+              type="text"
+              maxlength="80"
+              autocomplete="off"
+              spellcheck="false"
+              data-i18n-placeholder="settings.wakePlaceholder"
+              placeholder="Orbiss"
+            />
+          </label>
         </section>
 
         <section class="field-group">
