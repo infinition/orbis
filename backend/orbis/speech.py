@@ -82,11 +82,11 @@ def _distance(left: str, right: str) -> int:
 
 
 def detect_wake(text: str, phrases: list[str]) -> tuple[bool, str]:
-    """Repère le mot d'éveil et renvoie le reste de la phrase normalisé."""
-    normalized = normalize_text(text)
-    if not normalized:
+    """Repère le mot d'éveil et renvoie le reste de la phrase d'origine."""
+    matches = list(re.finditer(r"[^\W_]+", text, re.UNICODE))
+    if not matches:
         return False, ""
-    tokens = normalized.split()
+    tokens = [normalize_text(match.group(0)) for match in matches]
     best: tuple[tuple[int, int, int], int] | None = None
     for start in range(min(3, len(tokens))):
         for size in range(1, min(3, len(tokens) - start) + 1):
@@ -101,7 +101,9 @@ def detect_wake(text: str, phrases: list[str]) -> tuple[bool, str]:
                     best = (score, start + size)
     if best is None:
         return False, ""
-    return True, " ".join(tokens[best[1] :]).strip()
+    end = best[1]
+    remainder = text[matches[end - 1].end() :].lstrip(" \t\n\r,;:!?.…-«»\"'")
+    return True, remainder.strip()
 
 
 def _prefix_len(value: str, marker: str) -> int:

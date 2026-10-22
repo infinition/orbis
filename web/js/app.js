@@ -68,6 +68,7 @@ let bargeTriggered = false;
 const BARGE_FRAMES = 24;
 const BARGE_HOT_FRAMES = 15;
 const BARGE_ARM_MS = 450;
+const WAKE_SESSION_MS = 90000;
 
 const MUTE_KEY = "orbis.muted";
 
@@ -121,16 +122,27 @@ function showWakeMiss(turn) {
   }, 2800);
 }
 
-function showWakeCue(turn) {
-  chat.clearPartial(turn);
-  chat.showStatus(t("chat.wake"));
-  wakeArmedUntil = performance.now() + 12000;
-  renderDockHint();
+function armWakeSession() {
+  if (!settings?.stt?.wake_enabled) return;
+  wakeArmedUntil = performance.now() + WAKE_SESSION_MS;
   clearTimeout(wakeArmedTimer);
   wakeArmedTimer = window.setTimeout(() => {
     wakeArmedUntil = 0;
     renderDockHint();
-  }, 12000);
+  }, WAKE_SESSION_MS);
+  renderDockHint();
+}
+
+function clearWakeSession() {
+  clearTimeout(wakeArmedTimer);
+  wakeArmedUntil = 0;
+  renderDockHint();
+}
+
+function showWakeCue(turn) {
+  chat.clearPartial(turn);
+  chat.showStatus(t("chat.wake"));
+  armWakeSession();
   clearTimeout(wakeTimer);
   wakeTimer = window.setTimeout(() => {
     if (appState === "listening") chat.hideStatus();
@@ -139,12 +151,6 @@ function showWakeCue(turn) {
 
 function applyServerState(state, turn) {
   setServerState(state);
-  if (state === "thinking" || state === "speaking") {
-    clearTimeout(wakeTimer);
-    clearTimeout(wakeArmedTimer);
-    wakeArmedUntil = 0;
-    renderDockHint();
-  }
   if (state === "thinking") {
     chat.showStatus(t("chat.thinking"));
   }
@@ -201,6 +207,7 @@ function handleEvent(event) {
     case "final":
       chat.clearPartial(event.turn_id);
       if (event.text && event.text.trim()) chat.addUser(event.text.trim());
+      if (micActive) armWakeSession();
       break;
     case "wake":
       showWakeCue(event.turn_id);
@@ -213,6 +220,7 @@ function handleEvent(event) {
       break;
     case "assistant_done":
       chat.finishAssistant(event.turn_id, event.text);
+      if (micActive) armWakeSession();
       break;
     case "audio_begin":
       player.ensure().catch(() => {});
@@ -551,6 +559,7 @@ async function startMic() {
     els.mic.setAttribute("aria-label", t("dock.micStop"));
     socket.send({ type: "start" });
     setAppState("listening");
+    armWakeSession();
   } catch {
     if (token !== micToken) return;
     micActive = false;
@@ -571,6 +580,7 @@ async function stopMic(options = {}) {
   micStarting = false;
   els.mic.setAttribute("aria-pressed", "false");
   els.mic.setAttribute("aria-label", t("dock.mic"));
+  clearWakeSession();
   await recorder.stop();
   micLevel = 0;
   if (options.notify !== false && socket?.isOpen()) {

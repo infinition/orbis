@@ -37,8 +37,8 @@
     "micStop": "Stop the microphone",
     "mute": "Mute the voice",
     "hint": "Tap to speak, tap again to finish.",
-    "hintWake": "Say {word} to start a request.",
-    "hintWakeIdle": "Turn on the microphone, then say {word} to start a request.",
+    "hintWake": "Say {word} to resume the conversation.",
+    "hintWakeIdle": "Turn on the microphone to talk. Then say {word} to wake Orbis.",
     "hintArmed": "Go ahead with your question."
   },
   "settings": {

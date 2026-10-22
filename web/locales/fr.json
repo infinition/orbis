@@ -37,8 +37,8 @@
     "micStop": "Arrêter le micro",
     "mute": "Couper la voix",
     "hint": "Appuie pour parler, appuie à nouveau pour terminer.",
-    "hintWake": "Dis {word} pour lancer une demande.",
-    "hintWakeIdle": "Active le micro, puis dis {word} pour lancer une demande.",
+    "hintWake": "Dis {word} pour reprendre la conversation.",
+    "hintWakeIdle": "Active le micro pour parler. Ensuite, dis {word} pour réveiller Orbis.",
     "hintArmed": "Pose ta question."
   },
   "settings": {

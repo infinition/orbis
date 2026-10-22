@@ -87,7 +87,7 @@ def test_detect_wake_with_accents_and_punctuation() -> None:
         "Orbiss, quelle heure est-il ?", wake_phrases("Orbiss")
     )
     assert matched
-    assert remainder == "quelle heure est il"
+    assert remainder == "quelle heure est-il ?"
 
 
 def test_detect_wake_accepts_spaced_spelling() -> None:

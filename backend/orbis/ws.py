@@ -32,7 +32,8 @@ AUDIO_HEADER = struct.Struct(">BI")
 AUDIO_TYPE = 2
 PREROLL_FRAMES = 15
 HISTORY_LIMIT = 16
-WAKE_WINDOW_SECONDS = 12.0
+WAKE_SESSION_SECONDS = 90.0
+WAKE_MISS_SECONDS = 10.0
 
 
 class ConversationSession:
@@ -53,7 +54,9 @@ class ConversationSession:
         self._stt_turn = 0
         self._stt_ended = 0.0
         self._wake_seen = False
-        self._awake_until = 0.0
+        self._session_open = False
+        self._session_until = 0.0
+        self._last_wake_miss = 0.0
         self._endpointer = Endpointer(sensitivity=settings.stt.vad_sensitivity)
         self._preroll: deque[bytes] = deque(maxlen=PREROLL_FRAMES)
         self._pcm_buffer = bytearray()
@@ -122,7 +125,7 @@ class ConversationSession:
     async def start_listening(self) -> None:
         logger.info("Micro actif")
         self._audio_active = True
-        self._awake_until = 0.0
+        self.open_session()
         self._pcm_buffer.clear()
         self.reset_endpointer()
         await self.ensure_stt()
@@ -132,7 +135,7 @@ class ConversationSession:
     async def stop_listening(self) -> None:
         logger.info("Micro arrêté")
         self._audio_active = False
-        self._awake_until = 0.0
+        self.close_session()
         self._pcm_buffer.clear()
         self._preroll.clear()
         if self._stt_turn:
@@ -151,6 +154,25 @@ class ConversationSession:
             await self.set_state("listening")
         else:
             await self.set_state("idle")
+
+    # Session vocale ------------------------------------------------------
+
+    def open_session(self) -> None:
+        self._session_open = True
+        self._session_until = time.monotonic() + WAKE_SESSION_SECONDS
+
+    def close_session(self) -> None:
+        self._session_open = False
+        self._session_until = 0.0
+
+    def session_active(self) -> bool:
+        if not self._session_open:
+            return False
+        if time.monotonic() < self._session_until:
+            return True
+        self.close_session()
+        logger.info("Session vocale expirée")
+        return False
 
     # STT -----------------------------------------------------------------
 
@@ -184,7 +206,7 @@ class ConversationSession:
         if (
             settings.stt.wake_enabled
             and not self._wake_seen
-            and time.monotonic() >= self._awake_until
+            and not self.session_active()
         ):
             matched, _ = detect_wake(text, wake_phrases(settings.stt.wake_word))
             if not matched:
@@ -265,28 +287,35 @@ class ConversationSession:
         settings = get_settings()
         logger.info("Transcription tour %s: %r", turn, text)
         if settings.stt.wake_enabled:
-            awake = time.monotonic() < self._awake_until
             matched, remainder = detect_wake(
                 text, wake_phrases(settings.stt.wake_word)
             )
             logger.info(
-                "Mot d'éveil %r: reconnu=%s armé=%s reste=%r",
+                "Mot d'éveil %r: reconnu=%s session=%s reste=%r",
                 settings.stt.wake_word,
                 matched,
-                awake,
+                self.session_active(),
                 remainder,
             )
-            if awake:
-                self._awake_until = 0.0
-            elif not matched:
-                await self.send_json({"type": "wake_miss", "turn_id": turn})
+            if matched:
+                self.open_session()
+                if remainder:
+                    text = remainder
+                else:
+                    await self.send_json({"type": "wake", "turn_id": turn})
+                    await self.finish_voice_turn()
+                    return
+            elif not self.session_active():
+                now = time.monotonic()
+                if now - self._last_wake_miss >= WAKE_MISS_SECONDS:
+                    self._last_wake_miss = now
+                    await self.send_json(
+                        {"type": "wake_miss", "turn_id": turn}
+                    )
                 await self.finish_voice_turn()
                 return
-            elif not remainder:
-                self._awake_until = time.monotonic() + WAKE_WINDOW_SECONDS
-                await self.send_json({"type": "wake", "turn_id": turn})
-                await self.finish_voice_turn()
-                return
+            else:
+                self.open_session()
         await self.send_json({"type": "final", "turn_id": turn, "text": text})
         if not text.strip():
             await self.finish_voice_turn()
@@ -418,6 +447,8 @@ class ConversationSession:
 
     async def finish_voice_turn(self) -> None:
         self._processing = False
+        if self._session_open:
+            self.open_session()
         self.reset_endpointer()
         settings = get_settings()
         if self._audio_active and settings.conversation.continuous:
