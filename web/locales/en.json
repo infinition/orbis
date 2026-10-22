@@ -1,0 +1,70 @@
+{
+  "app": {
+    "title": "Orbis",
+    "description": "Local voice assistant with Gemma and Apple speech recognition",
+    "local": "local"
+  },
+  "status": {
+    "idle": "Idle",
+    "listening": "Listening",
+    "thinking": "Thinking",
+    "speaking": "Speaking",
+    "offline": "Offline"
+  },
+  "orb": {
+    "idle": "I am here whenever you are ready.",
+    "listening": "Go ahead, I am listening.",
+    "thinking": "Looking for the best answer.",
+    "speaking": "Here is my answer."
+  },
+  "chat": {
+    "welcome": "Hello. Everything runs on this Mac. Ask your question out loud or type it.",
+    "you": "You",
+    "orbis": "Orbis"
+  },
+  "nav": {
+    "voices": "Voices"
+  },
+  "dock": {
+    "mic": "Start or stop the microphone",
+    "mute": "Mute the voice",
+    "hint": "Tap to speak, tap again to finish."
+  },
+  "settings": {
+    "open": "Open settings",
+    "title": "Settings",
+    "close": "Close",
+    "conversation": "Conversation",
+    "language": "Interface language",
+    "sttLocale": "Recognized language",
+    "continuous": "Continuous listening",
+    "thinking": "Show reasoning",
+    "audio": "Audio",
+    "vad": "Voice sensitivity",
+    "speed": "Speech speed",
+    "bargeIn": "Voice interruption",
+    "save": "Save",
+    "saved": "Settings saved."
+  },
+  "voices": {
+    "title": "Voice lab",
+    "intro": "Compare the speech engines installed on your machine and pick your default voice.",
+    "placeholder": "Text to read",
+    "read": "Read",
+    "choose": "Use",
+    "sample": "Hello, I am Orbis. This is my voice.",
+    "loading": "Loading voices",
+    "empty": "No voice available yet.",
+    "count_one": "1 voice",
+    "count_other": "{count} voices",
+    "default": "Default voice",
+    "engineUnavailable": "Engine unavailable"
+  },
+  "errors": {
+    "network": "The local server is not responding.",
+    "save": "Could not save the settings.",
+    "audio": "Audio playback failed.",
+    "emptyText": "Type some text to read.",
+    "micPending": "Microphone capture arrives in the next step."
+  }
+}

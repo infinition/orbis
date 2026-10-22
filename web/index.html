@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="fr" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <title data-i18n="app.title">Orbis</title>
+    <meta name="description" data-i18n-content="app.description" content="Assistant vocal local" />
+    <meta name="theme-color" content="#121213" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Orbis" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png" />
+    <link rel="icon" href="/static/icons/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/static/css/app.css" />
+    <script type="module" src="/static/js/app.js"></script>
+  </head>
+  <body>
+    <div class="app">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span class="brand-name">Orbis</span>
+          <span class="brand-local" data-i18n="app.local">local</span>
+        </div>
+        <div class="topbar-actions">
+          <span id="status-pill" class="status-pill" data-state="idle">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="status-label" data-i18n="status.idle">En veille</span>
+          </span>
+          <label class="lang-switch">
+            <span class="visually-hidden" data-i18n="settings.language">Langue</span>
+            <select id="language-select" autocomplete="off">
+              <option value="fr">FR</option>
+              <option value="en">EN</option>
+            </select>
+          </label>
+          <button
+            id="settings-open"
+            class="icon-btn"
+            type="button"
+            data-i18n-title="settings.open"
+            aria-label="Réglages"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+              />
+              <path
+                d="M19.4 13.5a7.8 7.8 0 0 0 0-3l1.7-1.3-1.9-3.3-2 .8a7.6 7.6 0 0 0-2.6-1.5L14.3 3h-3.9l-.3 2.2a7.6 7.6 0 0 0-2.6 1.5l-2-.8-1.9 3.3 1.7 1.3a7.8 7.8 0 0 0 0 3l-1.7 1.3 1.9 3.3 2-.8a7.6 7.6 0 0 0 2.6 1.5l.3 2.2h3.9l.3-2.2a7.6 7.6 0 0 0 2.6-1.5l2 .8 1.9-3.3-1.7-1.3Z"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.3"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <main class="stage">
+        <section class="orb-panel" aria-label="Orbis">
+          <div class="orb-frame">
+            <canvas id="orb" aria-hidden="true"></canvas>
+            <span class="orb-halo" aria-hidden="true"></span>
+          </div>
+          <p id="orb-caption" class="orb-caption" data-i18n="orb.idle">
+            Je t'écoute quand tu veux.
+          </p>
+        </section>
+
+        <section class="conversation" aria-live="polite">
+          <div class="messages" id="messages">
+            <article class="msg msg-assistant" data-msg="welcome">
+              <p data-i18n="chat.welcome">
+                Bonjour. Je tourne entièrement sur ce Mac. Pose ta question à voix haute
+                ou écris-la.
+              </p>
+            </article>
+          </div>
+        </section>
+      </main>
+
+      <footer class="dock">
+        <div class="dock-inner">
+          <div class="dock-side dock-side-left">
+            <button
+              id="voices-open"
+              class="text-btn"
+              type="button"
+              data-i18n="nav.voices"
+            >
+              Voix
+            </button>
+          </div>
+          <button
+            id="mic"
+            class="mic"
+            type="button"
+            aria-pressed="false"
+            data-i18n-title="dock.mic"
+            aria-label="Micro"
+          >
+            <svg class="mic-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <rect
+                x="9"
+                y="3"
+                width="6"
+                height="11"
+                rx="3"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+              />
+              <path
+                d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M8.5 21h7"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+              />
+            </svg>
+          </button>
+          <div class="dock-side dock-side-right">
+            <button id="mute" class="icon-btn" type="button" aria-pressed="false">
+              <svg class="icon-on" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M4 9.5v5h3.5L12 18V6L7.5 9.5H4Z"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linejoin="round"
+                />
+                <path
+                  d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.7a7.4 7.4 0 0 1 0 10.6"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                />
+              </svg>
+              <svg class="icon-off" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M4 9.5v5h3.5L12 18V6L7.5 9.5H4Z"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linejoin="round"
+                />
+                <path
+                  d="m16 9.5 5 5m0-5-5 5"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                />
+              </svg>
+            </button>
+          </div>
+        </div>
+        <p class="dock-hint" data-i18n="dock.hint">
+          Appuie pour parler, appuie à nouveau pour terminer.
+        </p>
+      </footer>
+    </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+    <dialog id="settings-dialog" class="sheet">
+      <form method="dialog" class="sheet-body" id="settings-form">
+        <header class="sheet-head">
+          <h2 data-i18n="settings.title">Réglages</h2>
+          <button
+            class="icon-btn sheet-close"
+            type="button"
+            id="settings-close"
+            data-i18n-title="settings.close"
+            aria-label="Fermer"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="m6 6 12 12M18 6 6 18"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+              />
+            </svg>
+          </button>
+        </header>
+
+        <section class="field-group">
+          <h3 data-i18n="settings.conversation">Conversation</h3>
+          <label class="field">
+            <span data-i18n="settings.language">Langue de l'interface</span>
+            <select id="setting-language" name="language">
+              <option value="fr">Français</option>
+              <option value="en">English</option>
+            </select>
+          </label>
+          <label class="field">
+            <span data-i18n="settings.sttLocale">Langue reconnue</span>
+            <select id="setting-stt-locale" name="stt_locale">
+              <option value="fr-FR">Français (France)</option>
+              <option value="fr-CA">Français (Canada)</option>
+              <option value="en-US">English (United States)</option>
+              <option value="en-GB">English (United Kingdom)</option>
+            </select>
+          </label>
+          <label class="field field-row">
+            <span data-i18n="settings.continuous">Écoute continue</span>
+            <input id="setting-continuous" type="checkbox" name="continuous" />
+          </label>
+          <label class="field field-row">
+            <span data-i18n="settings.thinking">Raisonnement visible</span>
+            <input id="setting-thinking" type="checkbox" name="thinking" />
+          </label>
+        </section>
+
+        <section class="field-group">
+          <h3 data-i18n="settings.audio">Audio</h3>
+          <label class="field">
+            <span data-i18n="settings.vad">Sensibilité de la voix</span>
+            <input
+              id="setting-vad"
+              type="range"
+              min="0"
+              max="1"
+              step="0.05"
+              name="vad_sensitivity"
+            />
+          </label>
+          <label class="field">
+            <span data-i18n="settings.speed">Vitesse de parole</span>
+            <input
+              id="setting-speed"
+              type="range"
+              min="0.7"
+              max="1.4"
+              step="0.05"
+              name="tts_speed"
+            />
+          </label>
+          <label class="field field-row">
+            <span data-i18n="settings.bargeIn">Interruption par la voix</span>
+            <input id="setting-barge-in" type="checkbox" name="barge_in" />
+          </label>
+        </section>
+
+        <footer class="sheet-foot">
+          <button class="primary-btn" type="submit" data-i18n="settings.save">
+            Enregistrer
+          </button>
+        </footer>
+      </form>
+    </dialog>
+
+    <dialog id="voices-dialog" class="sheet sheet-wide">
+      <div class="sheet-body">
+        <header class="sheet-head">
+          <h2 data-i18n="voices.title">Atelier des voix</h2>
+          <button
+            class="icon-btn sheet-close"
+            type="button"
+            id="voices-close"
+            data-i18n-title="settings.close"
+            aria-label="Fermer"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="m6 6 12 12M18 6 6 18"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+              />
+            </svg>
+          </button>
+        </header>
+        <p class="sheet-intro" data-i18n="voices.intro">
+          Compare les moteurs de synthèse disponibles sur ta machine.
+        </p>
+        <div class="voices-toolbar">
+          <input
+            id="voices-text"
+            class="text-input"
+            type="text"
+            data-i18n-placeholder="voices.placeholder"
+            placeholder="Texte à lire"
+          />
+          <button id="voices-read" class="primary-btn" type="button" data-i18n="voices.read">
+            Lire
+          </button>
+        </div>
+        <div id="voices-list" class="voices-list"></div>
+      </div>
+    </dialog>
+  </body>
+</html>

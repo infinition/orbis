@@ -1,0 +1,70 @@
+{
+  "app": {
+    "title": "Orbis",
+    "description": "Assistant vocal local avec Gemma et la reconnaissance vocale d'Apple",
+    "local": "local"
+  },
+  "status": {
+    "idle": "En veille",
+    "listening": "J'écoute",
+    "thinking": "Je réfléchis",
+    "speaking": "Je parle",
+    "offline": "Hors ligne"
+  },
+  "orb": {
+    "idle": "Je t'écoute quand tu veux.",
+    "listening": "Parle, je suis là.",
+    "thinking": "Je cherche la meilleure réponse.",
+    "speaking": "Je te réponds."
+  },
+  "chat": {
+    "welcome": "Bonjour. Je tourne entièrement sur ce Mac. Pose ta question à voix haute ou écris-la.",
+    "you": "Toi",
+    "orbis": "Orbis"
+  },
+  "nav": {
+    "voices": "Voix"
+  },
+  "dock": {
+    "mic": "Démarrer ou arrêter le micro",
+    "mute": "Couper la voix",
+    "hint": "Appuie pour parler, appuie à nouveau pour terminer."
+  },
+  "settings": {
+    "open": "Ouvrir les réglages",
+    "title": "Réglages",
+    "close": "Fermer",
+    "conversation": "Conversation",
+    "language": "Langue de l'interface",
+    "sttLocale": "Langue reconnue",
+    "continuous": "Écoute continue",
+    "thinking": "Raisonnement visible",
+    "audio": "Audio",
+    "vad": "Sensibilité de la voix",
+    "speed": "Vitesse de parole",
+    "bargeIn": "Interruption par la voix",
+    "save": "Enregistrer",
+    "saved": "Réglages enregistrés."
+  },
+  "voices": {
+    "title": "Atelier des voix",
+    "intro": "Compare les moteurs de synthèse installés sur ta machine et choisis ta voix par défaut.",
+    "placeholder": "Texte à lire",
+    "read": "Lire",
+    "choose": "Choisir",
+    "sample": "Bonjour, je suis Orbis. Voici ma voix.",
+    "loading": "Chargement des voix",
+    "empty": "Aucune voix disponible pour le moment.",
+    "count_one": "1 voix",
+    "count_other": "{count} voix",
+    "default": "Voix par défaut",
+    "engineUnavailable": "Moteur indisponible"
+  },
+  "errors": {
+    "network": "Le serveur local ne répond pas.",
+    "save": "Impossible d'enregistrer les réglages.",
+    "audio": "La lecture audio a échoué.",
+    "emptyText": "Écris un texte à lire.",
+    "micPending": "La capture du micro arrive à l'étape suivante."
+  }
+}
