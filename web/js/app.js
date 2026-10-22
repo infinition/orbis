@@ -10,6 +10,7 @@ const els = {
   orb: document.getElementById("orb"),
   orbCaption: document.getElementById("orb-caption"),
   statusPill: document.getElementById("status-pill"),
+  dockHint: document.getElementById("dock-hint"),
   statusLabel: document.getElementById("status-label"),
   language: document.getElementById("language-select"),
   settingsOpen: document.getElementById("settings-open"),
@@ -262,6 +263,17 @@ function fillSettings(data) {
   els.settingSpeed.value = String(data.tts?.speed ?? 1);
   els.settingBargeIn.checked = Boolean(data.conversation?.barge_in);
   syncWakeInput();
+  renderDockHint();
+}
+
+function renderDockHint() {
+  if (!els.dockHint) return;
+  if (settings?.stt?.wake_enabled) {
+    const word = (settings.stt.wake_word || "Orbiss").split(",")[0].trim();
+    els.dockHint.textContent = t("dock.hintWake", { word });
+    return;
+  }
+  els.dockHint.textContent = t("dock.hint");
 }
 
 function syncWakeInput() {
@@ -693,6 +705,7 @@ function bindEvents() {
       micActive ? t("dock.micStop") : t("dock.mic")
     );
     autoGrow();
+    renderDockHint();
     syncManifest();
   });
 

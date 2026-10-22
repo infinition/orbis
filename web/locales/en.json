@@ -35,7 +35,8 @@
     "mic": "Start the microphone",
     "micStop": "Stop the microphone",
     "mute": "Mute the voice",
-    "hint": "Tap to speak, tap again to finish."
+    "hint": "Tap to speak, tap again to finish.",
+    "hintWake": "Say {word} to start a request."
   },
   "settings": {
     "open": "Open settings",
