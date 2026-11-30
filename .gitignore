@@ -4,6 +4,10 @@ __pycache__/
 .pytest_cache/
 .DS_Store
 data/
+tools/wake/features/
+tools/wake/out/
+tools/wake/noise/
+.venv-train/
 native/.build/
 native/OrbisSpeech.app/
 web/icons/*.png

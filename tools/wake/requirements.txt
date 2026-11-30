@@ -1,0 +1,10 @@
+torch>=2.4
+openwakeword>=0.6
+audiomentations>=0.35
+onnx>=1.16
+onnxscript>=0.2
+onnxruntime>=1.17
+numpy>=1.26,<3
+soundfile>=0.12
+soxr>=0.5
+piper-tts>=1.6.1
