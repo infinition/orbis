@@ -25,7 +25,8 @@
 Orbis is a browser interface backed by a small FastAPI server. Say its name,
 ask a question out loud, and it answers with a voice. The wake detector, the
 speech recognizer and the default language model all run on the Mac. No audio
-leaves the machine unless you explicitly select a cloud provider.
+leaves the machine. When a cloud provider is selected, only the transcribed
+text is sent.
 
 The character on the left is part of the interface, not a video. It blinks,
 looks around, breathes, sleeps when idle and moves its mouth only while Orbis
@@ -193,8 +194,8 @@ distributed under Apache 2.0. See
 Orbis est une interface web servie par un petit serveur FastAPI. On prononce son
 nom, on pose une question à voix haute, et il répond avec une voix. Le détecteur
 de mot d'éveil, la reconnaissance vocale et le modèle de langage par défaut
-tournent sur le Mac. Aucun audio ne quitte la machine sauf si un fournisseur
-distant est choisi explicitement.
+tournent sur le Mac. Aucun audio ne quitte la machine. Quand un fournisseur
+distant est choisi, seul le texte transcrit lui est envoyé.
 
 Le personnage à gauche fait partie de l'interface. Il cligne des yeux, regarde
 autour de lui, respire, s'endort quand rien ne se passe et ne bouge la bouche
