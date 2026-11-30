@@ -32,7 +32,7 @@ for directory in (DATA_DIR, LOG_DIR, TMP_DIR, PIPER_DIR, KOKORO_DIR):
 class STTSettings(BaseModel):
     locale: str = "fr-FR"
     vad_sensitivity: float = Field(default=0.5, ge=0.0, le=1.0)
-    wake_enabled: bool = False
+    wake_enabled: bool = True
     wake_word: str = Field(default=WAKE_PHRASE, max_length=80)
 
 

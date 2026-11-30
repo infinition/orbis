@@ -70,6 +70,7 @@ let bargeRing = [];
 let bargeHot = 0;
 let bargeArmedAt = 0;
 let bargeTriggered = false;
+let micUserStopped = false;
 
 const BARGE_FRAMES = 24;
 const BARGE_HOT_FRAMES = 15;
@@ -168,8 +169,8 @@ function applyServerState(state, turn) {
     if (
       micActive &&
       settings &&
-      (settings.conversation?.continuous === false ||
-        settings.stt?.wake_enabled)
+      settings.conversation?.continuous === false &&
+      !settings.stt?.wake_enabled
     ) {
       stopMic({ notify: false });
     }
@@ -212,14 +213,12 @@ function handleEvent(event) {
     case "wake":
       showWakeCue(event.turn_id);
       break;
-    case "sleep":
-      handleSleep();
-      break;
     case "assistant_delta":
       chat.appendAssistant(event.turn_id, event.text);
       break;
     case "assistant_done":
       chat.finishAssistant(event.turn_id, event.text);
+      if (micActive && settings?.stt?.wake_enabled) armWakeSession();
       break;
     case "audio_begin":
       player.ensure().catch(() => {});
@@ -250,19 +249,17 @@ function handleServerError(code) {
   }
 }
 
-function handleSleep() {
-  chat.hideStatus();
-  chat.clearPartial();
-  pendingState = null;
-  if (micActive || micStarting) stopMic({ notify: false, silent: true });
-  setAppState("idle");
-  showToast(t("chat.sleep"));
-}
-
 function handleSocketOpen() {
   socket?.send({ type: "config", language: getLanguage() });
   if (appState === "offline") setAppState("idle");
   if (micActive) socket?.send({ type: "start" });
+  else ensureWakeMic();
+}
+
+async function ensureWakeMic() {
+  if (micActive || micStarting || micUserStopped) return;
+  if (!settings?.stt?.wake_enabled) return;
+  await startMic({ passive: true });
 }
 
 function handleSocketClose() {
@@ -610,17 +607,22 @@ function submitPrompt() {
   autoGrow();
 }
 
-async function startMic() {
+async function startMic(options = {}) {
   if (micStarting || micActive) return;
   if (!socket?.isOpen()) {
-    showToast(t("errors.connection"));
+    if (!options.passive) showToast(t("errors.connection"));
     return;
   }
   const token = ++micToken;
   micStarting = true;
+  micUserStopped = false;
   els.mic.disabled = true;
   try {
-    await player.ensure();
+    if (options.passive) {
+      player.ensure().catch(() => {});
+    } else {
+      await player.ensure();
+    }
     await recorder.start({ onFrame: handleMicFrame });
     if (token !== micToken) {
       await recorder.stop();
@@ -652,6 +654,7 @@ async function stopMic(options = {}) {
   const wasActive = micActive || micStarting;
   micActive = false;
   micStarting = false;
+  if (options.notify !== false) micUserStopped = true;
   els.mic.setAttribute("aria-pressed", "false");
   els.mic.setAttribute("aria-label", t("dock.mic"));
   clearWakeSession();
@@ -668,11 +671,7 @@ async function stopMic(options = {}) {
 }
 
 function bargeEnabled() {
-  return Boolean(
-    micActive &&
-      settings?.conversation?.barge_in &&
-      !settings?.stt?.wake_enabled
-  );
+  return Boolean(micActive && settings?.conversation?.barge_in);
 }
 
 function handleMicFrame(frame, level) {
@@ -710,8 +709,9 @@ function triggerBarge() {
   pendingState = null;
   chat.hideStatus();
   chat.clearPartial();
-  socket?.send({ type: "interrupt" });
+  socket?.send({ type: "interrupt", listen: true });
   setAppState("listening");
+  armWakeSession();
   if (!socket?.isOpen()) return;
   for (const frame of frames) socket.sendBytes(frame);
   window.setTimeout(() => {
@@ -904,8 +904,18 @@ async function boot() {
   socket.connect();
 
   await loadSettings();
+  await ensureWakeMic();
   await checkHealth();
   window.setInterval(checkHealth, 20000);
+  window.addEventListener(
+    "pointerdown",
+    () => {
+      player.ensure().catch(() => {});
+      recorder.resume().catch(() => {});
+      ensureWakeMic();
+    },
+    { once: true }
+  );
 }
 
 boot();

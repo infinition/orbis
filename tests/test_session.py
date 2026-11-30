@@ -1,4 +1,3 @@
-import asyncio
 import json
 
 import pytest
@@ -178,14 +177,41 @@ async def test_acoustic_wake_starts_stt_with_preroll(
     await session.stop_listening()
 
 
-async def test_idle_timeout_stops_the_microphone(wake_settings, monkeypatch) -> None:
-    session, _ = await make_session(monkeypatch)
+async def test_reply_keeps_the_microphone_and_session_open(
+    wake_settings, monkeypatch
+) -> None:
+    session, spoken = await make_session(monkeypatch)
     session._audio_active = True
 
-    session.schedule_sleep(0.01)
-    await asyncio.sleep(0.05)
+    await session.finish_voice_turn()
 
-    assert not session._audio_active
-    events = [json.loads(raw) for raw in session.ws.events]
-    assert any(event.get("type") == "sleep" for event in events)
-    assert session._state == "idle"
+    assert session._audio_active
+    assert session.session_active()
+    assert session._state == "listening"
+
+    session._stt = FakeSTT("Et demain ?")
+    await session.finish_stt(2)
+    assert spoken == ["Et demain ?"]
+    assert not session.session_active()
+
+
+async def test_barge_in_starts_a_turn_without_the_wake_word(
+    wake_settings, monkeypatch
+) -> None:
+    session, _ = await make_session(monkeypatch)
+    client = FakeSpeechClient()
+
+    async def ensure_stt():
+        return client
+
+    monkeypatch.setattr(session, "ensure_stt", ensure_stt)
+    session._audio_active = True
+    session._processing = True
+
+    await session.interrupt(listen=True)
+
+    assert not session._processing
+    assert session._stt_turn
+    assert client.begun == session._stt_turn
+    assert session.session_active()
+    assert session._state == "listening"

@@ -26,7 +26,6 @@
     "send": "Envoyer",
     "thinking": "Orbis réfléchit",
     "wake": "Oui, je t'écoute. Pose ta question.",
-    "sleep": "Micro coupé après un moment sans parole.",
     "metrics": "Réponse en {total} s",
     "metricsVoice": "Réponse en {total} s, voix en {voice} s"
   },
@@ -42,7 +41,7 @@
     "wakeOff": "Veille désactivée.",
     "mute": "Couper la voix",
     "hint": "Appuie pour parler, appuie à nouveau pour terminer.",
-    "hintWake": "Dis {word} pour reprendre la conversation.",
+    "hintWake": "Dis {word} pour parler.",
     "hintWakeIdle": "Active le micro pour parler. Ensuite, dis {word} pour réveiller Orbis.",
     "hintArmed": "Pose ta question."
   },

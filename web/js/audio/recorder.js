@@ -37,7 +37,11 @@ export function createRecorder() {
     node.port.start();
     source.connect(node);
     node.connect(ctx.destination);
-    if (ctx.state === "suspended") await ctx.resume();
+    if (ctx.state === "suspended") ctx.resume().catch(() => {});
+  }
+
+  async function resume() {
+    if (ctx && ctx.state === "suspended") await ctx.resume();
   }
 
   async function stop() {
@@ -69,5 +73,5 @@ export function createRecorder() {
     return Boolean(stream);
   }
 
-  return { start, stop, active };
+  return { start, stop, resume, active };
 }
