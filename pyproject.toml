@@ -11,6 +11,7 @@ dependencies = [
     "soundfile>=0.12",
     "soxr>=0.5",
     "pydantic>=2.7",
+    "onnxruntime>=1.17",
     "piper-tts>=1.6.1",
     "kokoro-onnx>=0.4",
     "mlx-lm>=0.31.2",

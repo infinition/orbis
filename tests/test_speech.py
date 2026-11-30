@@ -2,6 +2,7 @@ from orbis.speech import (
     ReasoningFilter,
     SentenceChunker,
     detect_wake,
+    strip_wake,
     wake_phrases,
 )
 
@@ -118,3 +119,19 @@ def test_detect_wake_ignores_near_misses() -> None:
     for text in ("Au lit, il fait froid", "Quelle heure est-il ?"):
         matched, _ = detect_wake(text, wake_phrases("Orbiss"))
         assert not matched, text
+
+
+def test_strip_wake_removes_the_full_local_phrase() -> None:
+    matched, remainder = strip_wake(
+        "Orbis, réveille-toi, quelle heure est-il ?",
+        "Orbis, réveille-toi",
+    )
+    assert matched
+    assert remainder == "quelle heure est-il ?"
+
+
+def test_strip_wake_treats_a_partial_phrase_as_wake_only() -> None:
+    for text in ("Orbis", "réveille-toi", "toi"):
+        matched, remainder = strip_wake(text, "Orbis, réveille-toi")
+        assert matched, text
+        assert remainder == ""

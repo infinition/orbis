@@ -1,0 +1,17 @@
+{
+  "label": "orbis_wake",
+  "phrase": "Orbis, réveille-toi",
+  "threshold": 0.95,
+  "sample_rate": 16000,
+  "frame_samples": 1280,
+  "patience": 3,
+  "model": "orbis_wake.onnx",
+  "melspec_model": "melspectrogram.onnx",
+  "embedding_model": "embedding_model.onnx",
+  "metrics": {
+    "validation_hours": 10.7,
+    "false_accepts_per_hour": 1.03,
+    "synthetic_recall": 0.86,
+    "synthetic_false_per_hour": 0.7
+  }
+}

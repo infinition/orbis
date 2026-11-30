@@ -79,7 +79,7 @@ const WAKE_SESSION_MS = 8000;
 const MUTE_KEY = "orbis.muted";
 
 function wakeWord() {
-  return (settings?.stt?.wake_word || "Orbiss").split(",")[0].trim();
+  return (settings?.stt?.wake_word || "Orbis, réveille-toi").trim();
 }
 
 function isMuted() {
@@ -430,7 +430,7 @@ async function saveSettings(event) {
         locale: els.settingSttLocale.value,
         vad_sensitivity: Number(els.settingVad.value),
         wake_enabled: els.settingWake.checked,
-        wake_word: els.settingWakeWord.value.trim() || "Orbiss",
+        wake_word: els.settingWakeWord.value.trim() || "Orbis, réveille-toi",
       },
       llm,
       tts: { speed: Number(els.settingSpeed.value) },

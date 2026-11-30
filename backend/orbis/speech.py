@@ -96,7 +96,7 @@ def detect_wake(text: str, phrases: list[str]) -> tuple[bool, str]:
                 distance = _distance(candidate, phrase)
                 if distance > threshold:
                     continue
-                score = (distance, start, size)
+                score = (distance, -size, start)
                 if best is None or score < best[0]:
                     best = (score, start + size)
     if best is None:
@@ -104,6 +104,29 @@ def detect_wake(text: str, phrases: list[str]) -> tuple[bool, str]:
     end = best[1]
     remainder = text[matches[end - 1].end() :].lstrip(" \t\n\r,;:!?.…-«»\"'")
     return True, remainder.strip()
+
+
+def strip_wake(text: str, phrase: str | None) -> tuple[bool, str]:
+    """Retire la phrase d'éveil complète, puis retombe sur ses fragments.
+
+    Le détecteur acoustique valide déjà le mot d'éveil. Cette fonction sert
+    uniquement à nettoyer la transcription Apple : « Orbis, réveille-toi,
+    quelle heure est-il ? » doit devenir « quelle heure est-il ? ».
+    """
+    parts = wake_phrases(phrase)
+    full = normalize_text(phrase or "").replace(" ", "")
+    candidates = ([full] if full else []) + parts
+    matched, remainder = detect_wake(text, candidates)
+    if matched:
+        return True, remainder
+    tokens = [normalize_text(token) for token in re.findall(r"[^\W_]+", text, re.UNICODE)]
+    wake_tokens = {
+        normalize_text(token)
+        for token in re.findall(r"[^\W_]+", phrase or "", re.UNICODE)
+    }
+    if tokens and wake_tokens and set(tokens) <= wake_tokens:
+        return True, ""
+    return False, text
 
 
 def _prefix_len(value: str, marker: str) -> int:

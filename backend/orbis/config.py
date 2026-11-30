@@ -18,6 +18,8 @@ LOG_DIR = DATA_DIR / "logs"
 TMP_DIR = DATA_DIR / "tmp"
 PIPER_DIR = DATA_DIR / "voices" / "piper"
 KOKORO_DIR = DATA_DIR / "voices" / "kokoro"
+WAKE_MODEL_DIR = Path(__file__).resolve().parent / "models" / "wake"
+WAKE_PHRASE = "Orbis, réveille-toi"
 SUPERTONIC_DIR = Path(
     os.environ.get("ORBIS_SUPERTONIC_DIR", Path.home() / ".cache" / "supertonic3")
 ).expanduser()
@@ -31,7 +33,7 @@ class STTSettings(BaseModel):
     locale: str = "fr-FR"
     vad_sensitivity: float = Field(default=0.5, ge=0.0, le=1.0)
     wake_enabled: bool = False
-    wake_word: str = Field(default="Orbiss", max_length=80)
+    wake_word: str = Field(default=WAKE_PHRASE, max_length=80)
 
 
 class LLMSettings(BaseModel):
@@ -137,6 +139,7 @@ def load_settings() -> Settings:
             except (OSError, json.JSONDecodeError):
                 data = {}
         settings = Settings.model_validate(data)
+        settings.stt.wake_word = WAKE_PHRASE
         _settings = _apply_env(settings)
         return _settings
 
@@ -169,6 +172,7 @@ def update_settings(patch: dict) -> Settings:
             if hasattr(target, key):
                 setattr(target, key, value)
     validated = Settings.model_validate(merged.model_dump())
+    validated.stt.wake_word = WAKE_PHRASE
     save_settings(validated)
     return validated
 

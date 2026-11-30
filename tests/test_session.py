@@ -1,10 +1,10 @@
 import asyncio
 import json
-import time
 
 import pytest
 
 from orbis import config
+from orbis.audio import FRAME_BYTES
 from orbis.ws import ConversationSession
 
 
@@ -27,11 +27,45 @@ class FakeSTT:
         return self.text
 
 
+class FakeSpeechClient:
+    def __init__(self) -> None:
+        self.frames: list[bytes] = []
+        self.begun = 0
+
+    async def begin(self, turn: int) -> None:
+        self.begun = turn
+
+    async def feed(self, pcm: bytes) -> None:
+        self.frames.append(pcm)
+
+    async def commit(self, turn: int) -> str:
+        return ""
+
+    async def cancel(self, turn: int) -> None:
+        pass
+
+    async def close(self) -> None:
+        pass
+
+
+class FakeWake:
+    def __init__(self) -> None:
+        self.hits = 0
+        self.resets = 0
+
+    def process(self, frame: bytes) -> bool:
+        self.hits += 1
+        return self.hits == 1
+
+    def reset(self) -> None:
+        self.resets += 1
+
+
 @pytest.fixture
 def wake_settings(monkeypatch):
     settings = config.Settings()
     settings.stt.wake_enabled = True
-    settings.stt.wake_word = "Elio"
+    settings.stt.wake_word = "Orbis, réveille-toi"
     monkeypatch.setattr(config, "_settings", settings)
     yield settings
     config._settings = None
@@ -53,7 +87,9 @@ async def test_wake_word_opens_one_command_window(
 ) -> None:
     session, spoken = await make_session(monkeypatch)
 
-    session._stt = FakeSTT("Elio")
+    session.open_session()
+    session._wake_cue_turn = 1
+    session._stt = FakeSTT("Orbis, réveille-toi")
     await session.finish_stt(1)
     assert session.session_active()
     assert spoken == []
@@ -63,57 +99,83 @@ async def test_wake_word_opens_one_command_window(
     assert spoken == ["Quelle heure est-il ?"]
     assert not session.session_active()
 
-    session._stt = FakeSTT("Et demain ?")
-    await session.finish_stt(3)
-    assert spoken == ["Quelle heure est-il ?"]
+
+async def test_unconfirmed_wake_is_ignored(wake_settings, monkeypatch) -> None:
+    session, spoken = await make_session(monkeypatch)
+    session.open_session()
+    session._wake_cue_turn = 1
+    session._stt = FakeSTT("Quelle heure est-il ?")
+    await session.finish_stt(1)
+
+    assert spoken == []
     assert not session.session_active()
+    assert session._state == "listening"
 
 
 async def test_wake_word_and_question_in_one_phrase(
     wake_settings, monkeypatch
 ) -> None:
     session, spoken = await make_session(monkeypatch)
-    session._stt = FakeSTT("Elio, quelle heure est-il ?")
+    session.open_session()
+    session._stt = FakeSTT("Orbis, réveille-toi, quelle heure est-il ?")
     await session.finish_stt(1)
     assert spoken == ["quelle heure est-il ?"]
     assert not session.session_active()
 
 
-async def test_expired_session_requires_the_wake_word(
-    wake_settings, monkeypatch
-) -> None:
-    session, spoken = await make_session(monkeypatch)
-    session.open_session()
-    session._session_until = time.monotonic() - 1
+async def test_mic_start_arms_the_local_detector(wake_settings, monkeypatch) -> None:
+    session, _ = await make_session(monkeypatch)
+    wake = FakeWake()
+    stt_calls: list[bool] = []
 
-    session._stt = FakeSTT("Quelle heure est-il ?")
-    await session.finish_stt(1)
-    assert spoken == []
-    assert not session.session_active()
+    async def ensure_wake():
+        return wake
 
-    session._stt = FakeSTT("Elio")
-    await session.finish_stt(2)
-    assert session.session_active()
-
-
-async def test_mic_start_waits_for_the_wake_word(wake_settings, monkeypatch) -> None:
-    session, spoken = await make_session(monkeypatch)
-
-    async def noop() -> None:
+    async def ensure_stt():
+        stt_calls.append(True)
         return None
 
-    monkeypatch.setattr(session, "ensure_stt", noop)
+    monkeypatch.setattr(session, "ensure_wake", ensure_wake)
+    monkeypatch.setattr(session, "ensure_stt", ensure_stt)
     await session.start_listening()
     assert session._audio_active
     assert not session.session_active()
-
-    session._stt = FakeSTT("Quelle heure est-il ?")
-    await session.finish_stt(1)
-    assert spoken == []
-    assert not session.session_active()
+    assert stt_calls == []
+    assert session._state == "listening"
+    assert wake.resets == 1
 
     await session.stop_listening()
     assert not session._audio_active
+
+
+async def test_acoustic_wake_starts_stt_with_preroll(
+    wake_settings, monkeypatch
+) -> None:
+    session, _ = await make_session(monkeypatch)
+    wake = FakeWake()
+    client = FakeSpeechClient()
+
+    async def ensure_wake():
+        session._wake = wake
+        return wake
+
+    async def ensure_stt():
+        return client
+
+    monkeypatch.setattr(session, "ensure_wake", ensure_wake)
+    monkeypatch.setattr(session, "ensure_stt", ensure_stt)
+    await session.start_listening()
+    await session.on_frame(b"\x00\x01" * (FRAME_BYTES // 2))
+
+    assert client.begun == 1
+    assert client.frames
+    assert session._stt_turn == 1
+    assert session.session_active()
+    events = [json.loads(raw) for raw in session.ws.events]
+    assert any(event.get("type") == "wake" for event in events)
+
+    session.cancel_command()
+    await session.stop_listening()
 
 
 async def test_idle_timeout_stops_the_microphone(wake_settings, monkeypatch) -> None:

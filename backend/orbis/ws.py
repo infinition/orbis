@@ -22,17 +22,19 @@ from .audio import (
 )
 from .config import get_settings, load_prompt
 from .llm import LLMError, get_llm
-from .speech import ReasoningFilter, SentenceChunker, detect_wake, wake_phrases
+from .speech import ReasoningFilter, SentenceChunker, strip_wake
 from .stt import SpeechClient, SpeechError
 from .tts.registry import VoiceUnavailable, get_registry
+from .wake import WakeModelError, WakeSpotter
 
 logger = logging.getLogger(__name__)
 
 AUDIO_HEADER = struct.Struct(">BI")
 AUDIO_TYPE = 2
-PREROLL_FRAMES = 15
+PREROLL_FRAMES = 80
 HISTORY_LIMIT = 16
 WAKE_COMMAND_SECONDS = 8.0
+WAKE_COMMAND_MAX_SECONDS = 15.0
 WAKE_IDLE_SECONDS = 30.0
 
 
@@ -53,10 +55,13 @@ class ConversationSession:
         self._stt_error: str | None = None
         self._stt_turn = 0
         self._stt_ended = 0.0
-        self._wake_seen = False
+        self._wake: WakeSpotter | None = None
+        self._wake_error: str | None = None
+        self._wake_cue_turn = 0
         self._session_open = False
         self._session_until = 0.0
         self._sleep_task: asyncio.Task | None = None
+        self._command_task: asyncio.Task | None = None
         self._endpointer = Endpointer(sensitivity=settings.stt.vad_sensitivity)
         self._preroll: deque[bytes] = deque(maxlen=PREROLL_FRAMES)
         self._pcm_buffer = bytearray()
@@ -126,21 +131,35 @@ class ConversationSession:
         logger.info("Micro actif")
         self._audio_active = True
         self.close_session()
+        self.cancel_command()
         self._pcm_buffer.clear()
+        self._preroll.clear()
         self.reset_endpointer()
+        if get_settings().stt.wake_enabled:
+            self._wake_error = None
+            wake = await self.ensure_wake()
+            if wake is None:
+                self._audio_active = False
+                await self.set_state("idle")
+                return
+            wake.reset()
+            if not self.busy():
+                await self.set_state("listening")
+            self.schedule_sleep(WAKE_IDLE_SECONDS)
+            return
         await self.ensure_stt()
         if not self.busy():
             await self.set_state("listening")
-        if get_settings().stt.wake_enabled:
-            self.schedule_sleep(WAKE_IDLE_SECONDS)
 
     async def stop_listening(self) -> None:
         logger.info("Micro arrêté")
         self._audio_active = False
         self.cancel_sleep()
+        self.cancel_command()
         self.close_session()
         self._pcm_buffer.clear()
         self._preroll.clear()
+        self.reset_wake()
         if self._stt_turn:
             await self.cancel_stt()
         if not self.busy():
@@ -151,15 +170,60 @@ class ConversationSession:
         if self._stt_turn:
             await self.cancel_stt()
         self._processing = False
+        self.cancel_command()
         self.reset_endpointer()
         await self.send_json({"type": "audio_end", "turn_id": self._turn})
         if self._audio_active:
             if get_settings().stt.wake_enabled:
                 self.close_session()
+                self.reset_wake()
                 self.schedule_sleep(WAKE_IDLE_SECONDS)
             await self.set_state("listening")
         else:
             await self.set_state("idle")
+
+    async def ensure_wake(self) -> WakeSpotter | None:
+        if self._wake is not None:
+            return self._wake
+        try:
+            self._wake = WakeSpotter()
+        except WakeModelError as error:
+            self._wake_error = error.code
+            logger.error("Détecteur de mot d'éveil indisponible: %s", error.code)
+            await self.send_error(error.code)
+            return None
+        self._wake_error = None
+        return self._wake
+
+    def reset_wake(self) -> None:
+        if self._wake is not None:
+            self._wake.reset()
+
+    def schedule_command(self, seconds: float) -> None:
+        self.cancel_command()
+        if not self._audio_active or self._closed:
+            return
+        self._command_task = asyncio.create_task(self._command_after(seconds))
+
+    def cancel_command(self) -> None:
+        task = self._command_task
+        self._command_task = None
+        if task is not None and not task.done():
+            task.cancel()
+
+    async def _command_after(self, seconds: float) -> None:
+        try:
+            await asyncio.sleep(seconds)
+        except asyncio.CancelledError:
+            return
+        self._command_task = None
+        if self._closed or not self._stt_turn or self._processing:
+            return
+        if self._endpointer.speaking:
+            self.schedule_command(5.0)
+            return
+        logger.info("Fin de la fenêtre de commande")
+        self.end_stt()
 
     # Session vocale ------------------------------------------------------
 
@@ -205,10 +269,12 @@ class ConversationSession:
             return
         logger.info("Veille inactive, micro coupé")
         self._audio_active = False
+        self.cancel_command()
         self.close_session()
         self._pcm_buffer.clear()
         self._preroll.clear()
         self.reset_endpointer()
+        self.reset_wake()
         await self.send_json({"type": "sleep", "turn_id": self._turn})
         await self.set_state("idle")
 
@@ -240,16 +306,6 @@ class ConversationSession:
     async def on_partial(self, text: str) -> None:
         if not self._stt_turn:
             return
-        settings = get_settings()
-        if (
-            settings.stt.wake_enabled
-            and not self._wake_seen
-            and not self.session_active()
-        ):
-            matched, _ = detect_wake(text, wake_phrases(settings.stt.wake_word))
-            if not matched:
-                return
-            self._wake_seen = True
         await self.send_json(
             {"type": "partial", "turn_id": self._stt_turn, "text": text}
         )
@@ -264,6 +320,21 @@ class ConversationSession:
             await self.on_frame(frame)
 
     async def on_frame(self, frame: bytes) -> None:
+        settings = get_settings()
+        if (
+            settings.stt.wake_enabled
+            and not self._stt_turn
+            and not self.session_active()
+        ):
+            self._preroll.append(frame)
+            if self._wake is None:
+                if self._wake_error is not None:
+                    return
+                await self.ensure_wake()
+            if self._wake is not None and self._wake.process(frame):
+                await self.begin_wake()
+            return
+
         client = self._stt
         if self._stt_turn and client is not None:
             try:
@@ -281,6 +352,18 @@ class ConversationSession:
                 self.end_stt()
                 return
 
+    async def begin_wake(self) -> None:
+        logger.info("Mot d'éveil acoustique confirmé")
+        self.open_session()
+        self.cancel_sleep()
+        self.reset_wake()
+        await self.begin_stt()
+        if not self._stt_turn:
+            return
+        self._wake_cue_turn = self._stt_turn
+        await self.send_json({"type": "wake", "turn_id": self._stt_turn})
+        self.schedule_command(WAKE_COMMAND_SECONDS)
+
     async def begin_stt(self) -> None:
         client = await self.ensure_stt()
         if client is None:
@@ -290,7 +373,6 @@ class ConversationSession:
         self.cancel_sleep()
         self._turn += 1
         self._stt_turn = self._turn
-        self._wake_seen = False
         logger.info("Début de parole, tour %s", self._turn)
         await self.set_state("listening", self._turn)
         try:
@@ -301,10 +383,13 @@ class ConversationSession:
             await self.fail_stt(error.code)
             return
         self._preroll.clear()
+        if get_settings().stt.wake_enabled:
+            self.schedule_command(WAKE_COMMAND_MAX_SECONDS)
 
     def end_stt(self) -> None:
         turn = self._stt_turn
         self._stt_turn = 0
+        self.cancel_command()
         self._processing = True
         self._stt_ended = time.perf_counter()
         self._current = asyncio.create_task(self.finish_stt(turn))
@@ -326,33 +411,39 @@ class ConversationSession:
         settings = get_settings()
         logger.info("Transcription tour %s: %r", turn, text)
         if settings.stt.wake_enabled:
-            matched, remainder = detect_wake(
-                text, wake_phrases(settings.stt.wake_word)
-            )
-            in_command = self.session_active()
+            matched, remainder = strip_wake(text, settings.stt.wake_word)
+            if matched:
+                text = remainder
             logger.info(
-                "Mot d'éveil %r: reconnu=%s commande=%s reste=%r",
+                "Nettoyage du mot d'éveil %r: reconnu=%s reste=%r",
                 settings.stt.wake_word,
                 matched,
-                in_command,
-                remainder,
+                text,
             )
-            if matched:
+            if not matched and text.strip() and turn == self._wake_cue_turn:
+                logger.info("Faux réveil acoustique ignoré")
+                self._processing = False
+                self.cancel_command()
+                self.reset_endpointer()
+                self.reset_wake()
                 self.close_session()
-                if not remainder:
-                    self._processing = False
-                    self.reset_endpointer()
-                    self.open_session()
-                    self.schedule_sleep(WAKE_COMMAND_SECONDS)
-                    await self.send_json({"type": "wake", "turn_id": turn})
-                    await self.set_state("listening")
-                    return
-                text = remainder
-            elif in_command:
-                self.close_session()
-            else:
-                await self.finish_voice_turn()
+                self._wake_cue_turn = 0
+                self.schedule_sleep(WAKE_IDLE_SECONDS)
+                await self.set_state("listening")
                 return
+            if not text.strip():
+                self._processing = False
+                self.reset_endpointer()
+                self.reset_wake()
+                self.open_session()
+                self.schedule_sleep(WAKE_IDLE_SECONDS)
+                if turn != self._wake_cue_turn:
+                    await self.send_json({"type": "wake", "turn_id": turn})
+                await self.set_state("listening")
+                return
+            self.close_session()
+            self.reset_wake()
+            self._wake_cue_turn = 0
         await self.send_json({"type": "final", "turn_id": turn, "text": text})
         if not text.strip():
             await self.finish_voice_turn()
@@ -363,8 +454,10 @@ class ConversationSession:
     async def fail_stt(self, code: str) -> None:
         self._stt_turn = 0
         self._processing = False
+        self.cancel_command()
         self._preroll.clear()
         self.reset_endpointer()
+        self.reset_wake()
         await self.send_error(code)
         await self.set_state("idle")
         await self.reset_stt()
@@ -388,6 +481,9 @@ class ConversationSession:
 
     async def start_text_turn(self, text: str) -> None:
         await self.cancel_current()
+        self.cancel_command()
+        self.close_session()
+        self._wake_cue_turn = 0
         if self._stt_turn:
             await self.cancel_stt()
         self._processing = True
@@ -480,14 +576,23 @@ class ConversationSession:
             else:
                 self._processing = False
                 if not self._closed:
-                    await self.set_state("idle")
+                    if self._audio_active and get_settings().stt.wake_enabled:
+                        self.close_session()
+                        self.reset_wake()
+                        await self.set_state("listening")
+                        self.schedule_sleep(WAKE_IDLE_SECONDS)
+                    else:
+                        await self.set_state("idle")
 
     async def finish_voice_turn(self) -> None:
         self._processing = False
+        self.cancel_command()
         self.reset_endpointer()
         settings = get_settings()
         if self._audio_active and settings.stt.wake_enabled:
             self.close_session()
+            self.reset_wake()
+            self._wake_cue_turn = 0
             await self.set_state("listening")
             self.schedule_sleep(WAKE_IDLE_SECONDS)
             return
@@ -674,6 +779,10 @@ class ConversationSession:
     async def cleanup(self) -> None:
         self._closed = True
         self.cancel_sleep()
+        self.cancel_command()
+        if self._wake is not None:
+            self._wake.close()
+            self._wake = None
         await self.cancel_current()
         if self._stt_ready is not None and not self._stt_ready.done():
             self._stt_ready.cancel()
