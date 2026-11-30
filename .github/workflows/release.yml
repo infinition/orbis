@@ -13,7 +13,7 @@ jobs:
     name: Archive source
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
       - name: Vérifier le style
@@ -32,7 +32,10 @@ jobs:
             -o "orbis-${GITHUB_REF_NAME}.tar.gz" \
             HEAD
       - name: Publier la version
-        uses: softprops/action-gh-release@v2
-        with:
-          files: orbis-${{ github.ref_name }}.tar.gz
-          generate_release_notes: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            "orbis-${GITHUB_REF_NAME}.tar.gz" \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes
