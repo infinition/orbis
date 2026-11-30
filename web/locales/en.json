@@ -26,7 +26,7 @@
     "send": "Send",
     "thinking": "Orbis is thinking",
     "wake": "Yes, I am listening. Go ahead.",
-    "wakeMiss": "Wake word not recognized. Say “{word}” to start a request.",
+    "sleep": "Microphone turned off after a moment of silence.",
     "metrics": "Answer in {total} s",
     "metricsVoice": "Answer in {total} s, voice in {voice} s"
   },
@@ -36,6 +36,10 @@
   "dock": {
     "mic": "Start the microphone",
     "micStop": "Stop the microphone",
+    "wakeMode": "Wake",
+    "wakeModeStop": "Stop wake mode",
+    "wakeOn": "Wake mode on. Say “{word}” to speak.",
+    "wakeOff": "Wake mode off.",
     "mute": "Mute the voice",
     "hint": "Tap to speak, tap again to finish.",
     "hintWake": "Say {word} to resume the conversation.",

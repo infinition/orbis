@@ -127,6 +127,24 @@
         <div class="dock-inner">
           <div class="dock-side dock-side-left">
             <button
+              id="wake-mode"
+              class="text-btn wake-btn"
+              type="button"
+              aria-pressed="false"
+              aria-label="Veille"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M4 11v2M8 8v8M12 5v14M16 8v8M20 11v2"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                />
+              </svg>
+              <span data-i18n="dock.wakeMode">Veille</span>
+            </button>
+            <button
               id="voices-open"
               class="text-btn"
               type="button"

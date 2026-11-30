@@ -31,6 +31,7 @@ const els = {
   settingSpeed: document.getElementById("setting-speed"),
   settingBargeIn: document.getElementById("setting-barge-in"),
   mic: document.getElementById("mic"),
+  wakeMode: document.getElementById("wake-mode"),
   mute: document.getElementById("mute"),
   voicesOpen: document.getElementById("voices-open"),
   voicesDialog: document.getElementById("voices-dialog"),
@@ -73,9 +74,13 @@ let bargeTriggered = false;
 const BARGE_FRAMES = 24;
 const BARGE_HOT_FRAMES = 15;
 const BARGE_ARM_MS = 450;
-const WAKE_SESSION_MS = 90000;
+const WAKE_SESSION_MS = 8000;
 
 const MUTE_KEY = "orbis.muted";
+
+function wakeWord() {
+  return (settings?.stt?.wake_word || "Orbiss").split(",")[0].trim();
+}
 
 function isMuted() {
   try {
@@ -115,16 +120,6 @@ function setServerState(state) {
     return;
   }
   setAppState(state);
-}
-
-function showWakeMiss(turn) {
-  const word = (settings?.stt?.wake_word || "Orbiss").split(",")[0].trim();
-  chat.clearPartial(turn);
-  chat.showStatus(t("chat.wakeMiss", { word }));
-  clearTimeout(wakeTimer);
-  wakeTimer = window.setTimeout(() => {
-    if (appState === "listening") chat.hideStatus();
-  }, 2800);
 }
 
 function armWakeSession() {
@@ -173,7 +168,8 @@ function applyServerState(state, turn) {
     if (
       micActive &&
       settings &&
-      settings.conversation?.continuous === false
+      (settings.conversation?.continuous === false ||
+        settings.stt?.wake_enabled)
     ) {
       stopMic({ notify: false });
     }
@@ -212,20 +208,18 @@ function handleEvent(event) {
     case "final":
       chat.clearPartial(event.turn_id);
       if (event.text && event.text.trim()) chat.addUser(event.text.trim());
-      if (micActive) armWakeSession();
       break;
     case "wake":
       showWakeCue(event.turn_id);
       break;
-    case "wake_miss":
-      showWakeMiss(event.turn_id);
+    case "sleep":
+      handleSleep();
       break;
     case "assistant_delta":
       chat.appendAssistant(event.turn_id, event.text);
       break;
     case "assistant_done":
       chat.finishAssistant(event.turn_id, event.text);
-      if (micActive) armWakeSession();
       break;
     case "audio_begin":
       player.ensure().catch(() => {});
@@ -254,6 +248,15 @@ function handleServerError(code) {
     if (micActive || micStarting) stopMic({ notify: false, silent: true });
     showToast(message);
   }
+}
+
+function handleSleep() {
+  chat.hideStatus();
+  chat.clearPartial();
+  pendingState = null;
+  if (micActive || micStarting) stopMic({ notify: false, silent: true });
+  setAppState("idle");
+  showToast(t("chat.sleep"));
 }
 
 function handleSocketOpen() {
@@ -306,20 +309,31 @@ function fillSettings(data) {
   els.settingBargeIn.checked = Boolean(data.conversation?.barge_in);
   syncWakeInput();
   syncLlmInputs();
-  if (micActive) armWakeSession();
+  renderWakeMode();
   renderDockHint();
+}
+
+function renderWakeMode() {
+  if (!els.wakeMode) return;
+  const armed = Boolean(settings?.stt?.wake_enabled) && (micActive || micStarting);
+  els.wakeMode.setAttribute("aria-pressed", String(armed));
+  els.wakeMode.setAttribute(
+    "aria-label",
+    t(armed ? "dock.wakeModeStop" : "dock.wakeMode")
+  );
+  els.wakeMode.title = t(armed ? "dock.wakeModeStop" : "dock.wakeMode");
+  els.wakeMode.disabled = !settings;
 }
 
 function renderDockHint() {
   if (!els.dockHint) return;
   if (settings?.stt?.wake_enabled) {
-    const word = (settings.stt.wake_word || "Orbiss").split(",")[0].trim();
     if (micActive && performance.now() < wakeArmedUntil) {
       els.dockHint.textContent = t("dock.hintArmed");
       return;
     }
     const key = micActive ? "dock.hintWake" : "dock.hintWakeIdle";
-    els.dockHint.textContent = t(key, { word });
+    els.dockHint.textContent = t(key, { word: wakeWord() });
     return;
   }
   els.dockHint.textContent = t("dock.hint");
@@ -618,7 +632,8 @@ async function startMic() {
     els.mic.setAttribute("aria-label", t("dock.micStop"));
     socket.send({ type: "start" });
     setAppState("listening");
-    armWakeSession();
+    renderWakeMode();
+    renderDockHint();
   } catch {
     if (token !== micToken) return;
     micActive = false;
@@ -648,10 +663,16 @@ async function stopMic(options = {}) {
   if (wasActive && !options.silent && appState === "listening") {
     setAppState("idle");
   }
+  renderWakeMode();
+  renderDockHint();
 }
 
 function bargeEnabled() {
-  return Boolean(micActive && settings?.conversation?.barge_in);
+  return Boolean(
+    micActive &&
+      settings?.conversation?.barge_in &&
+      !settings?.stt?.wake_enabled
+  );
 }
 
 function handleMicFrame(frame, level) {
@@ -708,6 +729,34 @@ function toggleMic() {
   } else {
     startMic();
   }
+}
+
+async function toggleWakeMode() {
+  if (!settings) return;
+  if (micActive || micStarting) {
+    if (settings.stt?.wake_enabled) {
+      await stopMic();
+      showToast(t("dock.wakeOff"));
+      return;
+    }
+    try {
+      await patchSettings({ stt: { wake_enabled: true } });
+      showToast(t("dock.wakeOn", { word: wakeWord() }));
+    } catch {
+      showToast(t("errors.save"));
+    }
+    return;
+  }
+  if (!settings.stt?.wake_enabled) {
+    try {
+      await patchSettings({ stt: { wake_enabled: true } });
+    } catch {
+      showToast(t("errors.save"));
+      return;
+    }
+  }
+  await startMic();
+  showToast(t("dock.wakeOn", { word: wakeWord() }));
 }
 
 function interrupt() {
@@ -770,6 +819,7 @@ function bindEvents() {
   }
 
   els.mic.addEventListener("click", toggleMic);
+  els.wakeMode.addEventListener("click", toggleWakeMode);
   els.settingWake.addEventListener("change", syncWakeInput);
 
   els.composer.addEventListener("submit", (event) => {
@@ -816,6 +866,7 @@ function bindEvents() {
       micActive ? t("dock.micStop") : t("dock.mic")
     );
     autoGrow();
+    renderWakeMode();
     renderDockHint();
     syncLlmInputs();
     syncManifest();
@@ -841,6 +892,7 @@ async function boot() {
   autoGrow();
   syncManifest();
   renderState();
+  renderWakeMode();
   requestAnimationFrame(animate);
 
   socket = createSocket({

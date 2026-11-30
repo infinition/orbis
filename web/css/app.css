@@ -547,6 +547,7 @@ button {
 
 .dock-side {
   display: flex;
+  gap: 6px;
 }
 
 .dock-side-left {
@@ -633,6 +634,31 @@ button {
   border-color: var(--line);
   background: var(--panel);
   color: var(--text);
+}
+
+.wake-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.wake-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.wake-btn[aria-pressed="true"] {
+  border-color: rgb(232 131 79 / 52%);
+  background: rgb(232 131 79 / 12%);
+  color: var(--text);
+}
+
+.wake-btn[aria-pressed="true"]::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--orange);
 }
 
 .dock-hint {
