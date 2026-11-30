@@ -105,6 +105,7 @@ class Endpointer:
     voiced_ms: float = 0.0
     silent_ms: float = 0.0
     _hot_frames: int = 0
+    _hot_ms: float = 0.0
     _cold_frames: int = 0
     _events: list[EndpointEvent] = field(default_factory=list)
 
@@ -137,14 +138,18 @@ class Endpointer:
         else:
             if level >= threshold:
                 self._hot_frames += 1
-                if self._hot_frames >= 3:
+                self._hot_ms += frame_ms
+                required = max(self.min_speech_ms, frame_ms * 3)
+                if self._hot_ms >= required:
                     self.speaking = True
-                    self.voiced_ms = frame_ms * self._hot_frames
+                    self.voiced_ms = self._hot_ms
                     self.silent_ms = 0.0
+                    self._hot_ms = 0.0
                     self._cold_frames = 0
                     events.append(EndpointEvent("speech_start", level))
             else:
                 self._hot_frames = 0
+                self._hot_ms = 0.0
                 # Le bruit de fond ne doit pas être contaminé par la voix.
                 self.noise_floor = 0.98 * self.noise_floor + 0.02 * level
 
@@ -155,4 +160,5 @@ class Endpointer:
         self.voiced_ms = 0.0
         self.silent_ms = 0.0
         self._hot_frames = 0
+        self._hot_ms = 0.0
         self._cold_frames = 0

@@ -55,6 +55,24 @@ def test_short_noise_does_not_trigger() -> None:
     assert events == []
 
 
+def test_short_tail_does_not_hold_the_utterance_open() -> None:
+    endpointer = Endpointer(sensitivity=0.7, silence_ms=200, min_speech_ms=250)
+    events = []
+
+    for _ in range(5):
+        events.extend(endpointer.process(tone(320)))
+    for _ in range(15):
+        events.extend(endpointer.process(silence(320)))
+
+    assert events == []
+    assert not endpointer.speaking
+
+    for _ in range(20):
+        events.extend(endpointer.process(tone(320)))
+    assert [event.kind for event in events] == ["speech_start"]
+    assert endpointer.speaking
+
+
 def test_resample_keeps_duration() -> None:
     source = tone(SAMPLE_RATE // 2)
     converted = resample_pcm16(source, SAMPLE_RATE, 24000)
