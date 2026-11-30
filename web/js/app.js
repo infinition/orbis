@@ -65,8 +65,8 @@ let previewUrl = "";
 let micActive = false;
 let micStarting = false;
 let micToken = 0;
-let micLevel = 0;
 let pendingState = null;
+let pendingReply = null;
 let wakeTimer = 0;
 let wakeArmedTimer = 0;
 let wakeArmedUntil = 0;
@@ -199,6 +199,16 @@ function applyServerState(state, turn) {
   }
 }
 
+function finishReplyPlayback() {
+  const reply = pendingReply;
+  pendingReply = null;
+  if (!reply || !reply.followup) return;
+  if (!micActive || !settings?.stt?.wake_enabled) return;
+  if (!socket?.isOpen()) return;
+  socket.send({ type: "playback_end", turn_id: reply.turn });
+  armWakeSession();
+}
+
 function onServerState(state, turn) {
   if (
     (state === "idle" || state === "listening") &&
@@ -221,6 +231,7 @@ function handleEvent(event) {
   switch (event.type) {
     case "ready":
       pendingState = null;
+      pendingReply = null;
       break;
     case "state":
       onServerState(event.state, event.turn_id);
@@ -240,7 +251,8 @@ function handleEvent(event) {
       break;
     case "assistant_done":
       chat.finishAssistant(event.turn_id, event.text);
-      if (micActive && settings?.stt?.wake_enabled) armWakeSession();
+      pendingReply = { turn: event.turn_id, followup: Boolean(event.followup) };
+      if (!player.active()) finishReplyPlayback();
       break;
     case "audio_begin":
       player.ensure().catch(() => {});
@@ -286,6 +298,7 @@ async function ensureWakeMic() {
 
 function handleSocketClose() {
   pendingState = null;
+  pendingReply = null;
   player.clear();
   if (appState !== "offline") setAppState("offline");
   if (micActive || micStarting) {
@@ -622,6 +635,7 @@ function submitPrompt() {
   player.ensure().catch(() => {});
   player.clear();
   pendingState = null;
+  pendingReply = null;
   chat.clearPartial();
   chat.addUser(text);
   socket.send({ type: "text", text });
@@ -680,8 +694,8 @@ async function stopMic(options = {}) {
   els.mic.setAttribute("aria-pressed", "false");
   els.mic.setAttribute("aria-label", t("dock.mic"));
   clearWakeSession();
+  pendingReply = null;
   await recorder.stop();
-  micLevel = 0;
   if (options.notify !== false && socket?.isOpen()) {
     socket.send({ type: "stop" });
   }
@@ -697,7 +711,6 @@ function bargeEnabled() {
 }
 
 function handleMicFrame(frame, level) {
-  micLevel = level;
   if (appState === "speaking") {
     if (!bargeEnabled() || bargeTriggered) return;
     bargeRing.push(frame);
@@ -729,6 +742,7 @@ function triggerBarge() {
   bargeHot = 0;
   player.clear();
   pendingState = null;
+  pendingReply = null;
   chat.hideStatus();
   chat.clearPartial();
   socket?.send({ type: "interrupt", listen: true });
@@ -784,6 +798,7 @@ async function toggleWakeMode() {
 function interrupt() {
   player.clear();
   pendingState = null;
+  pendingReply = null;
   bargeRing = [];
   bargeHot = 0;
   bargeTriggered = false;
@@ -794,13 +809,7 @@ function interrupt() {
 }
 
 function animate() {
-  if (appState === "speaking") {
-    orb.setLevel(player.level());
-  } else if (appState === "listening") {
-    orb.setLevel(Math.min(1, micLevel * 3.4));
-  } else {
-    orb.setLevel(0);
-  }
+  orb.setLevel(appState === "speaking" ? player.level() : 0);
   requestAnimationFrame(animate);
 }
 
@@ -895,6 +904,7 @@ function bindEvents() {
   });
 
   player.onDrained(() => {
+    finishReplyPlayback();
     if (!pendingState) return;
     const { state, turn } = pendingState;
     pendingState = null;

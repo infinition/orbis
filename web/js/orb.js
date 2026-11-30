@@ -117,7 +117,6 @@ export function createOrb(container, options = {}) {
     svg.dataset.state = next;
     container.dataset.state = next;
     if (frame) frame.dataset.state = next;
-    svg.classList.remove("is-voice");
     resetMouth();
   }
 
@@ -201,21 +200,13 @@ export function createOrb(container, options = {}) {
 
   function setLevel(value) {
     level = clamp(Number(value) || 0, 0, 1);
-    if (visualState === "speaking") {
-      const open = 2.4 + level * 9.5;
-      mouth.setAttribute("rx", (7 + level * 3.2).toFixed(1));
-      mouth.setAttribute("ry", open.toFixed(1));
-      svg.classList.remove("is-voice");
+    if (visualState !== "speaking") {
+      resetMouth();
       return;
     }
-    if (visualState === "listening" && level > 0.045) {
-      mouth.setAttribute("rx", (7 + level * 2.4).toFixed(1));
-      mouth.setAttribute("ry", (2.4 + level * 7.5).toFixed(1));
-      svg.classList.add("is-voice");
-      return;
-    }
-    resetMouth();
-    svg.classList.remove("is-voice");
+    const open = 2.4 + level * 9.5;
+    mouth.setAttribute("rx", (7 + level * 3.2).toFixed(1));
+    mouth.setAttribute("ry", open.toFixed(1));
   }
 
   function startGaze() {

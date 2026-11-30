@@ -177,21 +177,38 @@ async def test_acoustic_wake_starts_stt_with_preroll(
     await session.stop_listening()
 
 
-async def test_reply_keeps_the_microphone_and_session_open(
+async def test_reply_waits_for_playback_before_followup(
     wake_settings, monkeypatch
 ) -> None:
     session, spoken = await make_session(monkeypatch)
     session._audio_active = True
+    session._reply_turn = 1
 
     await session.finish_voice_turn()
 
     assert session._audio_active
-    assert session.session_active()
+    assert not session.session_active()
     assert session._state == "listening"
+
+    await session.on_playback_end(1)
+    assert session.session_active()
 
     session._stt = FakeSTT("Et demain ?")
     await session.finish_stt(2)
     assert spoken == ["Et demain ?"]
+    assert not session.session_active()
+
+
+async def test_playback_end_from_another_turn_is_ignored(
+    wake_settings, monkeypatch
+) -> None:
+    session, _ = await make_session(monkeypatch)
+    session._audio_active = True
+    session._reply_turn = 1
+    await session.finish_voice_turn()
+
+    await session.on_playback_end(2)
+
     assert not session.session_active()
 
 

@@ -585,18 +585,13 @@ button {
 
 .orbis-svg[data-state="speaking"] .orbis-mouth,
 .orbis-svg[data-state="surprised"] .orbis-mouth,
-.orbis-svg[data-state="sleep"] .orbis-mouth,
-.orbis-svg[data-state="listening"].is-voice .orbis-mouth {
+.orbis-svg[data-state="sleep"] .orbis-mouth {
   display: block;
 }
 
 .orbis-svg[data-state="thinking"] .orbis-mouth-flat,
 .orbis-svg[data-state="offline"] .orbis-mouth-flat {
   display: block;
-}
-
-.orbis-svg[data-state="listening"].is-voice .orbis-smile {
-  display: none;
 }
 
 .orbis-svg[data-state="happy"] .orbis-eye-open,

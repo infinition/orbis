@@ -57,6 +57,7 @@ class ConversationSession:
         self._wake: WakeSpotter | None = None
         self._wake_error: str | None = None
         self._wake_cue_turn = 0
+        self._reply_turn = 0
         self._session_open = False
         self._session_until = 0.0
         self._command_task: asyncio.Task | None = None
@@ -118,6 +119,8 @@ class ConversationSession:
             await self.stop_listening()
         elif kind == "interrupt":
             await self.interrupt(listen=bool(event.get("listen")))
+        elif kind == "playback_end":
+            await self.on_playback_end(event.get("turn_id"))
         elif kind == "config":
             language = event.get("language")
             if language in {"fr", "en"}:
@@ -130,6 +133,7 @@ class ConversationSession:
         self._audio_active = True
         self.close_session()
         self.cancel_command()
+        self._reply_turn = 0
         self._pcm_buffer.clear()
         self._preroll.clear()
         self.reset_endpointer()
@@ -152,6 +156,7 @@ class ConversationSession:
         logger.info("Micro arrêté")
         self._audio_active = False
         self.cancel_command()
+        self._reply_turn = 0
         self.close_session()
         self._pcm_buffer.clear()
         self._preroll.clear()
@@ -166,6 +171,7 @@ class ConversationSession:
         if self._stt_turn:
             await self.cancel_stt()
         self._processing = False
+        self._reply_turn = 0
         self.cancel_command()
         self.reset_endpointer()
         await self.send_json({"type": "audio_end", "turn_id": self._turn})
@@ -180,6 +186,27 @@ class ConversationSession:
                 await self.begin_stt()
                 return
             self.close_session()
+        await self.set_state("listening")
+
+    async def on_playback_end(self, turn_id: int | None) -> None:
+        """Ouvre la relance quand le navigateur a fini de jouer la réponse."""
+        if not self._audio_active or self._stt_turn:
+            return
+        if not get_settings().stt.wake_enabled:
+            return
+        try:
+            turn = int(turn_id or 0)
+        except (TypeError, ValueError):
+            return
+        if not self._reply_turn or turn != self._reply_turn:
+            return
+        self._reply_turn = 0
+        self.cancel_command()
+        self.reset_endpointer()
+        self.reset_wake()
+        self.open_session()
+        self._wake_cue_turn = 0
+        logger.info("Fenêtre de relance ouverte après la lecture")
         await self.set_state("listening")
 
     async def ensure_wake(self) -> WakeSpotter | None:
@@ -337,6 +364,7 @@ class ConversationSession:
             return
         self._turn += 1
         self._stt_turn = self._turn
+        self._reply_turn = 0
         logger.info("Début de parole, tour %s", self._turn)
         await self.set_state("listening", self._turn)
         try:
@@ -444,6 +472,7 @@ class ConversationSession:
     async def start_text_turn(self, text: str) -> None:
         await self.cancel_current()
         self.cancel_command()
+        self._reply_turn = 0
         self.close_session()
         self._wake_cue_turn = 0
         if self._stt_turn:
@@ -513,8 +542,20 @@ class ConversationSession:
             if reply:
                 self.history.append({"role": "assistant", "content": reply})
             completed = True
+            followup = (
+                source == "voice"
+                and self._audio_active
+                and settings.stt.wake_enabled
+            )
+            if followup:
+                self._reply_turn = turn
             await self.send_json(
-                {"type": "assistant_done", "turn_id": turn, "text": reply}
+                {
+                    "type": "assistant_done",
+                    "turn_id": turn,
+                    "text": reply,
+                    "followup": followup,
+                }
             )
             await self.send_metrics(turn, started, metrics, stt_ms)
         except asyncio.CancelledError:
@@ -551,9 +592,8 @@ class ConversationSession:
         self.reset_endpointer()
         settings = get_settings()
         if self._audio_active and settings.stt.wake_enabled:
-            # Une réponse vient d'être donnée: la parole suivante est une
-            # relance directe, sans répéter le mot d'éveil.
-            self.open_session()
+            # La relance s'ouvre seulement quand le navigateur signale la fin
+            # de la lecture, pour ne pas consommer la fenêtre pendant la voix.
             self.reset_wake()
             self._wake_cue_turn = 0
             await self.set_state("listening")
