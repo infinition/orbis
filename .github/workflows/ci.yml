@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  style:
+    name: Style et fichiers suivis
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Vérifier le style des fichiers et des commits
+        run: bash scripts/check_style.sh
+      - name: Refuser les données et les secrets suivis
+        run: |
+          if git ls-files | grep -E '^(data/|tools/wake/(data|features|noise|out)/)'; then
+            echo "fichier de données suivi par git"
+            exit 1
+          fi
+          if git grep -I -l -E 'sk-[A-Za-z0-9]{16,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|BEGIN [A-Z ]*PRIVATE KEY' -- .; then
+            echo "secret suivi par git"
+            exit 1
+          fi
+
+  python:
+    name: Tests Python
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - name: Installer les dépendances
+        run: uv sync --extra dev --frozen
+      - name: Vérifier le code Python
+        run: uv run ruff check backend tests scripts tools/wake
+      - name: Lancer les tests
+        run: uv run pytest
+
+  web:
+    name: Syntaxe JavaScript
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Vérifier les modules JavaScript
+        run: |
+          for file in $(git ls-files 'web/js/*.js'); do
+            node --check "$file"
+          done

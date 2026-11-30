@@ -10,4 +10,3 @@ tools/wake/noise/
 .venv-train/
 native/.build/
 native/OrbisSpeech.app/
-web/icons/*.png

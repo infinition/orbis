@@ -16,7 +16,6 @@ requete HTTP Range, puis un en-tete .npy valide est reecrit.
 from __future__ import annotations
 
 import argparse
-import os
 import struct
 import urllib.request
 from pathlib import Path

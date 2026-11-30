@@ -1,0 +1,38 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Archive source
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Vérifier le style
+        run: bash scripts/check_style.sh
+      - name: Refuser les données suivies
+        run: |
+          if git ls-files | grep -E '^(data/|tools/wake/(data|features|noise|out)/)'; then
+            echo "fichier de données suivi par git"
+            exit 1
+          fi
+      - name: Construire l'archive
+        run: |
+          git archive \
+            --format=tar.gz \
+            --prefix="orbis-${GITHUB_REF_NAME}/" \
+            -o "orbis-${GITHUB_REF_NAME}.tar.gz" \
+            HEAD
+      - name: Publier la version
+        uses: softprops/action-gh-release@v2
+        with:
+          files: orbis-${{ github.ref_name }}.tar.gz
+          generate_release_notes: true

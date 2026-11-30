@@ -3,11 +3,12 @@ Modèles de features audio
 
 melspectrogram.onnx et embedding_model.onnx proviennent du projet
 openWakeWord, copyright 2022 David Scripka, distribués sous licence
-Apache 2.0.
+Apache 2.0. Une copie de cette licence accompagne les modèles dans
+LICENSE-APACHE-2.0.
 
 Source: https://github.com/dscripka/openWakeWord
 
-Le classifieur orbis_wake.onnx est entraîné localement pour la phrase
-« Orbis, réveille-toi » à partir de ces features et d'un corpus de voix
-françaises synthétisées sur la machine. Aucun audio utilisateur n'est
-utilisé pour l'entraînement.
+Le classifieur orbis_wake.onnx est entraîné localement pour le nom
+« Orbis » et ses variantes acoustiques proches, à partir de ces features
+et d'un corpus de voix françaises synthétisées sur la machine. Aucun
+audio utilisateur n'est utilisé pour l'entraînement.

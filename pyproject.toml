@@ -1,7 +1,29 @@
 [project]
 name = "orbis"
 version = "0.1.0"
-description = "Assistant vocal local, Gemma et SpeechAnalyzer"
+description = "Assistant vocal local pour macOS, mot d'éveil Orbis, Gemma et synthèse vocale"
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "Fabien Polly" }]
+keywords = [
+    "voice-assistant",
+    "wake-word",
+    "speech-recognition",
+    "text-to-speech",
+    "gemma",
+    "mlx",
+    "local-first",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: MacOS X",
+    "Framework :: FastAPI",
+    "Intended Audience :: End Users/Desktop",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Multimedia :: Sound/Audio :: Speech",
+]
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi>=0.115",
@@ -19,7 +41,12 @@ dependencies = [
 
 [project.optional-dependencies]
 supertonic = ["supertonic"]
-dev = ["pytest>=8", "pytest-asyncio>=0.24", "pillow>=10"]
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "pillow>=10", "ruff>=0.8"]
+
+[project.urls]
+Homepage = "https://github.com/infinition/orbis"
+Repository = "https://github.com/infinition/orbis"
+Issues = "https://github.com/infinition/orbis/issues"
 
 [tool.uv]
 package = false
@@ -28,3 +55,10 @@ package = false
 pythonpath = ["backend"]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 88
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
