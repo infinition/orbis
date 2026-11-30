@@ -69,8 +69,16 @@
 
       <main class="stage">
         <section class="orb-panel" aria-label="Orbis">
-          <div class="orb-frame">
-            <canvas id="orb" aria-hidden="true"></canvas>
+          <div class="orb-frame" data-state="idle">
+            <div
+              id="orb"
+              class="orbis"
+              role="button"
+              tabindex="0"
+              data-state="idle"
+              data-i18n-title="orb.pet"
+              aria-describedby="orb-caption"
+            ></div>
             <span class="orb-halo" aria-hidden="true"></span>
           </div>
           <p id="orb-caption" class="orb-caption" data-i18n="orb.idle">
@@ -286,7 +294,7 @@
               spellcheck="false"
               readonly
               data-i18n-placeholder="settings.wakePlaceholder"
-              placeholder="Orbis, réveille-toi"
+              placeholder="Orbis"
             />
             <span class="field-note" data-i18n="settings.wakeFixed">
               La phrase est liée au modèle local installé.

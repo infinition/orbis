@@ -1,5 +1,80 @@
-const TAU = Math.PI * 2;
 const REDUCED = window.matchMedia("(prefers-reduced-motion: reduce)");
+const SLEEP_DELAY_MS = 60000;
+const STATES = ["idle", "listening", "thinking", "speaking", "offline"];
+const REACTIONS = ["happy", "love", "surprised"];
+
+const MARKUP = `
+  <div class="orbis-rings" aria-hidden="true">
+    <i class="orbis-ring"></i>
+    <i class="orbis-ring"></i>
+    <i class="orbis-ring"></i>
+  </div>
+  <div class="orbis-fx" aria-hidden="true">
+    <svg class="orbis-fx-item orbis-fx-heart slot-1" viewBox="0 0 24 24">
+      <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
+    </svg>
+    <svg class="orbis-fx-item orbis-fx-heart slot-2" viewBox="0 0 24 24">
+      <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
+    </svg>
+    <svg class="orbis-fx-item orbis-fx-heart slot-3" viewBox="0 0 24 24">
+      <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
+    </svg>
+    <svg class="orbis-fx-item orbis-fx-spark slot-1" viewBox="0 0 24 24">
+      <path d="M12 2l2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4L12 2z"/>
+    </svg>
+    <svg class="orbis-fx-item orbis-fx-spark slot-2" viewBox="0 0 24 24">
+      <path d="M12 2l2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4L12 2z"/>
+    </svg>
+    <svg class="orbis-fx-item orbis-fx-spark slot-3" viewBox="0 0 24 24">
+      <path d="M12 2l2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4L12 2z"/>
+    </svg>
+    <span class="orbis-fx-item orbis-fx-z slot-1">Z</span>
+    <span class="orbis-fx-item orbis-fx-z slot-2">Z</span>
+    <span class="orbis-fx-item orbis-fx-z slot-3">Z</span>
+  </div>
+  <svg class="orbis-svg" viewBox="0 0 240 230" data-state="idle" aria-hidden="true" focusable="false">
+    <defs>
+      <radialGradient id="orbis-body-gradient" cx="35%" cy="30%" r="80%">
+        <stop offset="0" stop-color="#ffb785"/>
+        <stop offset=".55" stop-color="#ff7a2f"/>
+        <stop offset="1" stop-color="#a8470f"/>
+      </radialGradient>
+    </defs>
+    <ellipse class="orbis-shadow" cx="120" cy="206" rx="70" ry="9"/>
+    <g class="orbis-bob">
+      <circle class="orbis-aura" cx="120" cy="104" r="96"/>
+      <circle class="orbis-orbit-path" cx="120" cy="104" r="100"/>
+      <g class="orbis-arm orbis-arm-left"><circle class="orbis-limb" cx="30" cy="114" r="15"/></g>
+      <g class="orbis-arm orbis-arm-right"><circle class="orbis-limb" cx="210" cy="114" r="15"/></g>
+      <circle class="orbis-body" cx="120" cy="104" r="84"/>
+      <ellipse class="orbis-shine" cx="84" cy="56" rx="22" ry="11" transform="rotate(-35 84 56)"/>
+      <ellipse class="orbis-cheek" cx="70" cy="100" rx="13" ry="8"/>
+      <ellipse class="orbis-cheek" cx="170" cy="100" rx="13" ry="8"/>
+      <g class="orbis-gaze">
+        <g class="orbis-look">
+          <g class="orbis-eyes">
+            <g class="orbis-eye-open">
+              <rect class="orbis-eye-fill" x="80" y="62" width="16" height="28" rx="8"/>
+              <rect class="orbis-eye-fill" x="144" y="62" width="16" height="28" rx="8"/>
+            </g>
+            <g class="orbis-eye-happy">
+              <polyline class="orbis-eye-line" points="80,62 100,76 80,90"/>
+              <polyline class="orbis-eye-line" points="160,62 140,76 160,90"/>
+            </g>
+            <g class="orbis-eye-sleep">
+              <path class="orbis-eye-line" d="M80 74 Q90 84 100 74"/>
+              <path class="orbis-eye-line" d="M140 74 Q150 84 160 74"/>
+            </g>
+          </g>
+        </g>
+      </g>
+      <path class="orbis-smile" d="M108 104 Q120 116 132 104"/>
+      <path class="orbis-mouth-flat" d="M112 108 Q120 112 128 108"/>
+      <ellipse class="orbis-mouth" cx="120" cy="108" rx="8" ry="3"/>
+      <g class="orbis-satellite"><circle class="orbis-sat" cx="120" cy="4" r="7"/></g>
+    </g>
+  </svg>
+`;
 
 function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
@@ -9,308 +84,266 @@ function ease(current, target, speed, dt) {
   return current + (target - current) * (1 - Math.exp(-speed * dt));
 }
 
-export function createOrb(canvas) {
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Canvas 2D indisponible");
+export function createOrb(container, options = {}) {
+  if (!container) throw new Error("Conteneur Orbis introuvable");
 
-  let width = 0;
-  let height = 0;
-  let dpr = 1;
-  let state = "idle";
+  container.innerHTML = MARKUP;
+
+  const svg = container.querySelector(".orbis-svg");
+  const gaze = container.querySelector(".orbis-gaze");
+  const mouth = container.querySelector(".orbis-mouth");
+  const frame = container.closest(".orb-frame");
+
+  let baseState = "idle";
+  let visualState = "idle";
   let level = 0;
-  let amplitude = 0;
-  let time = 0;
-  let raf = 0;
-  let last = performance.now();
-  let nextBlink = 3;
-  let blinkStart = -10;
-  let running = false;
+  let sleeping = false;
+  let reactionTimer = 0;
+  let sleepTimer = 0;
+  let gazeRaf = 0;
+  let gazeHoldTimer = 0;
+  let lastActivityAt = 0;
+  let lastGazeAt = 0;
+  const gazeCurrent = { x: 0, y: 0 };
+  const gazeTarget = { x: 0, y: 0 };
 
-  const pointer = { x: 0, y: 0, tx: 0, ty: 0 };
-
-  const particles = Array.from({ length: 14 }, (_, index) => ({
-    angle: (index / 14) * TAU,
-    speed: 0.12 + (index % 4) * 0.035,
-    radius: 1.12 + (index % 3) * 0.11,
-    size: 1.2 + (index % 3) * 0.6,
-  }));
-
-  function resize() {
-    const rect = canvas.getBoundingClientRect();
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
-    width = Math.max(1, rect.width);
-    height = Math.max(1, rect.height);
-    canvas.width = Math.round(width * dpr);
-    canvas.height = Math.round(height * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (!running) draw();
+  function resetMouth() {
+    mouth.setAttribute("rx", "8");
+    mouth.setAttribute("ry", "3");
   }
 
-  function drawGlow(cx, cy, r) {
-    const intensity = 0.1 + amplitude * 0.16 + (state === "listening" ? 0.04 : 0);
-    const glow = ctx.createRadialGradient(cx, cy, r * 0.2, cx, cy, r * 1.9);
-    glow.addColorStop(0, `rgba(255, 179, 71, ${intensity.toFixed(3)})`);
-    glow.addColorStop(0.45, `rgba(242, 112, 93, ${(intensity * 0.4).toFixed(3)})`);
-    glow.addColorStop(1, "rgba(242, 112, 93, 0)");
-    ctx.save();
-    ctx.globalCompositeOperation = "lighter";
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r * 1.9, 0, TAU);
-    ctx.fill();
-    ctx.restore();
+  function setVisualState(next) {
+    visualState = next;
+    svg.dataset.state = next;
+    container.dataset.state = next;
+    if (frame) frame.dataset.state = next;
+    svg.classList.remove("is-voice");
+    resetMouth();
   }
 
-  function drawListeningRings(cx, cy, r) {
-    if (state !== "listening" && state !== "thinking") return;
-    const base = state === "listening" ? 0.34 : 0.18;
-    ctx.save();
-    ctx.lineCap = "round";
-    for (let index = 0; index < 2; index += 1) {
-      const radius = r * (1.17 + index * 0.1) + amplitude * r * 0.06;
-      const rotation = time * (index === 0 ? 0.35 : -0.24);
-      const arc = Math.PI * (0.34 + index * 0.12) + amplitude * 0.5;
-      ctx.strokeStyle = `rgba(255, 190, 120, ${(base - index * 0.1).toFixed(3)})`;
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius, rotation, rotation + arc);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius, rotation + Math.PI, rotation + Math.PI + arc * 0.7);
-      ctx.stroke();
+  function updateSleeping(next) {
+    if (sleeping === next) return;
+    sleeping = next;
+    options.onSleepChange?.(next);
+  }
+
+  function clearReaction() {
+    clearTimeout(reactionTimer);
+    reactionTimer = 0;
+  }
+
+  function settle() {
+    reactionTimer = 0;
+    setVisualState(sleeping && baseState === "idle" ? "sleep" : baseState);
+  }
+
+  function react(name, duration = 1100) {
+    if (!REACTIONS.includes(name)) return;
+    clearReaction();
+    setVisualState(name);
+    reactionTimer = window.setTimeout(settle, duration);
+  }
+
+  function sleep() {
+    if (baseState !== "idle") return;
+    clearTimeout(sleepTimer);
+    sleepTimer = 0;
+    updateSleeping(true);
+    setVisualState("sleep");
+  }
+
+  function sleepNow() {
+    sleepTimer = 0;
+    if (baseState !== "idle") return;
+    if (reactionTimer) {
+      sleepTimer = window.setTimeout(sleepNow, 4000);
+      return;
     }
-    ctx.restore();
+    sleep();
   }
 
-  function drawParticles(cx, cy, r) {
-    if (state !== "thinking") return;
-    ctx.save();
-    for (const particle of particles) {
-      const angle = particle.angle + time * particle.speed;
-      const radius = r * particle.radius;
-      const x = cx + Math.cos(angle) * radius;
-      const y = cy + Math.sin(angle) * radius * 0.94;
-      const twinkle = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(time * 2.4 + particle.angle * 3));
-      ctx.fillStyle = `rgba(255, 208, 150, ${twinkle.toFixed(3)})`;
-      ctx.beginPath();
-      ctx.arc(x, y, particle.size, 0, TAU);
-      ctx.fill();
+  function noteActivity() {
+    clearTimeout(sleepTimer);
+    sleepTimer = 0;
+    if (sleeping) {
+      updateSleeping(false);
+      if (visualState === "sleep") setVisualState(baseState);
     }
-    ctx.restore();
-  }
-
-  function drawEyes(cx, cy, r) {
-    let open = 1;
-    const blinkElapsed = time - blinkStart;
-    if (blinkElapsed >= 0 && blinkElapsed < 0.18) {
-      open = Math.max(0.07, Math.abs(Math.cos((blinkElapsed / 0.18) * Math.PI)));
-    }
-
-    const thinking = state === "thinking";
-    const eyeY = cy - r * 0.09 - (thinking ? r * 0.025 : 0);
-    const eyeX = r * 0.235;
-    const eyeR = r * 0.066;
-    const look = pointer.x * r * 0.022;
-
-    for (const side of [-1, 1]) {
-      const x = cx + side * eyeX + look;
-      ctx.save();
-      ctx.translate(x, eyeY);
-      ctx.scale(1, open);
-      ctx.fillStyle = "rgba(52, 20, 15, 0.92)";
-      ctx.beginPath();
-      ctx.ellipse(0, 0, eyeR, eyeR * (thinking ? 0.82 : 1), 0, 0, TAU);
-      ctx.fill();
-      ctx.fillStyle = "rgba(255, 240, 220, 0.72)";
-      ctx.beginPath();
-      ctx.arc(eyeR * 0.28, -eyeR * 0.32, eyeR * 0.26, 0, TAU);
-      ctx.fill();
-      ctx.restore();
+    if (baseState === "idle") {
+      sleepTimer = window.setTimeout(sleepNow, SLEEP_DELAY_MS);
     }
   }
 
-  function drawMouth(cx, cy, r) {
-    const mouthY = cy + r * 0.24;
-    ctx.save();
-    ctx.lineCap = "round";
-    ctx.strokeStyle = "rgba(58, 22, 16, 0.75)";
-    ctx.fillStyle = "rgba(58, 22, 16, 0.82)";
+  function wake() {
+    noteActivity();
+    react("surprised", 900);
+  }
 
-    if (state === "speaking" || (state === "listening" && amplitude > 0.08)) {
-      const open = clamp(0.008 + amplitude * 0.075, 0.008, 0.085);
-      const halfWidth = r * (0.115 + amplitude * 0.035);
-      ctx.beginPath();
-      ctx.ellipse(cx, mouthY, halfWidth, r * open, 0, 0, TAU);
-      ctx.fill();
-      ctx.strokeStyle = "rgba(255, 226, 196, 0.22)";
-      ctx.lineWidth = r * 0.012;
-      ctx.beginPath();
-      ctx.ellipse(cx, mouthY - r * open * 0.18, halfWidth * 0.72, r * open * 0.5, 0, 0, TAU);
-      ctx.stroke();
-    } else if (state === "thinking") {
-      ctx.lineWidth = r * 0.028;
-      ctx.beginPath();
-      ctx.moveTo(cx - r * 0.07, mouthY);
-      ctx.quadraticCurveTo(cx, mouthY + r * 0.008, cx + r * 0.06, mouthY - r * 0.004);
-      ctx.stroke();
+  function setState(next) {
+    if (!STATES.includes(next)) return;
+    baseState = next;
+    clearTimeout(sleepTimer);
+    sleepTimer = 0;
+    if (next === "idle") {
+      sleepTimer = window.setTimeout(sleepNow, SLEEP_DELAY_MS);
     } else {
-      ctx.lineWidth = r * 0.03;
-      ctx.beginPath();
-      ctx.moveTo(cx - r * 0.12, mouthY - r * 0.012);
-      ctx.quadraticCurveTo(cx, mouthY + r * 0.075, cx + r * 0.12, mouthY - r * 0.012);
-      ctx.stroke();
+      updateSleeping(false);
     }
-    ctx.restore();
+    if (reactionTimer) {
+      if (next === "offline") {
+        clearReaction();
+        setVisualState("offline");
+      }
+      return;
+    }
+    setVisualState(sleeping && next === "idle" ? "sleep" : next);
   }
 
-  function drawSparkle(cx, cy, r) {
-    const x = cx - r * 0.36 + pointer.x * r * 0.03;
-    const y = cy - r * 0.42 + pointer.y * r * 0.03;
-    const radius = r * 0.11;
-    const shine = ctx.createRadialGradient(x, y, 0, x, y, radius);
-    shine.addColorStop(0, "rgba(255, 250, 240, 0.55)");
-    shine.addColorStop(0.55, "rgba(255, 235, 205, 0.16)");
-    shine.addColorStop(1, "rgba(255, 235, 205, 0)");
-    ctx.fillStyle = shine;
-    ctx.beginPath();
-    ctx.arc(x, y, radius, 0, TAU);
-    ctx.fill();
+  function setLevel(value) {
+    level = clamp(Number(value) || 0, 0, 1);
+    if (visualState === "speaking") {
+      const open = 2.4 + level * 9.5;
+      mouth.setAttribute("rx", (7 + level * 3.2).toFixed(1));
+      mouth.setAttribute("ry", open.toFixed(1));
+      svg.classList.remove("is-voice");
+      return;
+    }
+    if (visualState === "listening" && level > 0.045) {
+      mouth.setAttribute("rx", (7 + level * 2.4).toFixed(1));
+      mouth.setAttribute("ry", (2.4 + level * 7.5).toFixed(1));
+      svg.classList.add("is-voice");
+      return;
+    }
+    resetMouth();
+    svg.classList.remove("is-voice");
   }
 
-  function draw() {
-    if (!width || !height) return;
-    ctx.clearRect(0, 0, width, height);
+  function startGaze() {
+    if (REDUCED.matches || gazeRaf) return;
+    lastGazeAt = performance.now();
+    gazeRaf = requestAnimationFrame(stepGaze);
+  }
 
-    const cx = width / 2 + pointer.x * width * 0.012;
-    const cy = height / 2 + pointer.y * height * 0.012;
-    const base = Math.min(width, height) * 0.29;
-    const breathing = REDUCED ? 0 : Math.sin(time * 1.15) * 0.012;
-    const r = base * (1 + breathing + amplitude * 0.05);
-
-    drawGlow(cx, cy, r);
-    drawListeningRings(cx, cy, r);
-    drawParticles(cx, cy, r);
-
-    const sphere = ctx.createRadialGradient(
-      cx - r * 0.32 + pointer.x * r * 0.05,
-      cy - r * 0.38 + pointer.y * r * 0.05,
-      r * 0.08,
-      cx,
-      cy,
-      r * 1.12,
+  function stepGaze(now) {
+    const dt = Math.min(0.05, (now - lastGazeAt) / 1000);
+    lastGazeAt = now;
+    gazeCurrent.x = ease(gazeCurrent.x, gazeTarget.x, 9, dt);
+    gazeCurrent.y = ease(gazeCurrent.y, gazeTarget.y, 9, dt);
+    gaze.setAttribute(
+      "transform",
+      `translate(${gazeCurrent.x.toFixed(2)} ${gazeCurrent.y.toFixed(2)})`,
     );
-    sphere.addColorStop(0, "#fff1d6");
-    sphere.addColorStop(0.2, "#ffc878");
-    sphere.addColorStop(0.48, "#f79c55");
-    sphere.addColorStop(0.76, "#e07050");
-    sphere.addColorStop(1, "#a2463b");
-
-    ctx.save();
-    ctx.shadowColor = "rgba(255, 150, 90, 0.28)";
-    ctx.shadowBlur = r * 0.5;
-    ctx.fillStyle = sphere;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, TAU);
-    ctx.fill();
-    ctx.restore();
-
-    const rim = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
-    rim.addColorStop(0, "rgba(255, 245, 225, 0.42)");
-    rim.addColorStop(0.45, "rgba(255, 220, 180, 0.05)");
-    rim.addColorStop(1, "rgba(120, 40, 30, 0.28)");
-    ctx.strokeStyle = rim;
-    ctx.lineWidth = Math.max(1, r * 0.012);
-    ctx.beginPath();
-    ctx.arc(cx, cy, r * 0.995, 0, TAU);
-    ctx.stroke();
-
-    drawSparkle(cx, cy, r);
-    drawEyes(cx, cy, r);
-    drawMouth(cx, cy, r);
-  }
-
-  function frame(now) {
-    const dt = Math.min(0.05, (now - last) / 1000);
-    last = now;
-    time += dt;
-
-    amplitude = ease(amplitude, level, 9, dt);
-    pointer.x = ease(pointer.x, pointer.tx, 4, dt);
-    pointer.y = ease(pointer.y, pointer.ty, 4, dt);
-
-    if (time > nextBlink) {
-      blinkStart = time;
-      nextBlink = time + 3.6 + Math.random() * 3.4;
+    if (
+      Math.abs(gazeCurrent.x - gazeTarget.x) > 0.05 ||
+      Math.abs(gazeCurrent.y - gazeTarget.y) > 0.05
+    ) {
+      gazeRaf = requestAnimationFrame(stepGaze);
+    } else {
+      gazeRaf = 0;
     }
-
-    draw();
-    raf = requestAnimationFrame(frame);
-  }
-
-  function start() {
-    if (running || REDUCED.matches) return;
-    running = true;
-    last = performance.now();
-    raf = requestAnimationFrame(frame);
-  }
-
-  function stop() {
-    running = false;
-    cancelAnimationFrame(raf);
-    raf = 0;
-  }
-
-  function onVisibility() {
-    if (document.hidden) stop();
-    else start();
   }
 
   function onPointerMove(event) {
-    pointer.tx = clamp((event.clientX / window.innerWidth) * 2 - 1, -1, 1);
-    pointer.ty = clamp((event.clientY / window.innerHeight) * 2 - 1, -1, 1);
+    if (visualState !== "idle" && visualState !== "listening") return;
+    const rect = container.getBoundingClientRect();
+    if (!rect.width) return;
+    const centerX = rect.left + rect.width / 2;
+    const centerY = rect.top + rect.height * 0.45;
+    const dx = clamp((event.clientX - centerX) / (window.innerWidth * 0.55), -1, 1);
+    const dy = clamp((event.clientY - centerY) / (window.innerHeight * 0.55), -1, 1);
+    gazeTarget.x = dx * 6;
+    gazeTarget.y = dy * 4;
+    startGaze();
+    clearTimeout(gazeHoldTimer);
+    gazeHoldTimer = window.setTimeout(() => {
+      gazeTarget.x = 0;
+      gazeTarget.y = 0;
+      startGaze();
+    }, 2200);
   }
 
   function onPointerLeave() {
-    pointer.tx = 0;
-    pointer.ty = 0;
+    gazeTarget.x = 0;
+    gazeTarget.y = 0;
+    startGaze();
+  }
+
+  function onGlobalActivity() {
+    const now = performance.now();
+    if (now - lastActivityAt < 2000) return;
+    lastActivityAt = now;
+    noteActivity();
+  }
+
+  function pet() {
+    noteActivity();
+    if (sleeping) {
+      wake();
+      return;
+    }
+    if (visualState !== "idle" && visualState !== "listening") return;
+    react("love", 1300);
+    options.onPet?.();
+  }
+
+  function onActivate(event) {
+    if (event.type === "keydown") {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+    }
+    pet();
   }
 
   function onReducedChange() {
-    stop();
-    if (REDUCED.matches) draw();
-    else start();
+    if (!REDUCED.matches) return;
+    gazeTarget.x = 0;
+    gazeTarget.y = 0;
+    gazeCurrent.x = 0;
+    gazeCurrent.y = 0;
+    gaze.setAttribute("transform", "translate(0 0)");
+    cancelAnimationFrame(gazeRaf);
+    gazeRaf = 0;
   }
 
-  const observer = new ResizeObserver(resize);
-  observer.observe(canvas);
-  document.addEventListener("visibilitychange", onVisibility);
+  function destroy() {
+    clearTimeout(reactionTimer);
+    clearTimeout(sleepTimer);
+    clearTimeout(gazeHoldTimer);
+    cancelAnimationFrame(gazeRaf);
+    window.removeEventListener("pointermove", onPointerMove);
+    window.removeEventListener("pointermove", onGlobalActivity);
+    window.removeEventListener("pointerleave", onPointerLeave);
+    window.removeEventListener("keydown", onGlobalActivity);
+    container.removeEventListener("click", onActivate);
+    container.removeEventListener("keydown", onActivate);
+    REDUCED.removeEventListener("change", onReducedChange);
+    container.innerHTML = "";
+  }
+
+  container.addEventListener("click", onActivate);
+  container.addEventListener("keydown", onActivate);
   window.addEventListener("pointermove", onPointerMove, { passive: true });
+  window.addEventListener("pointermove", onGlobalActivity, { passive: true });
   window.addEventListener("pointerleave", onPointerLeave, { passive: true });
+  window.addEventListener("keydown", onGlobalActivity);
   REDUCED.addEventListener("change", onReducedChange);
 
-  resize();
-  start();
+  setVisualState("idle");
+  noteActivity();
 
   return {
-    setState(next) {
-      if (!["idle", "listening", "thinking", "speaking"].includes(next)) return;
-      state = next;
-      if (next !== "speaking") level = 0;
-      if (REDUCED.matches) draw();
-    },
-    setLevel(value) {
-      level = clamp(Number(value) || 0, 0, 1);
+    setState,
+    setLevel,
+    react,
+    wake,
+    pet,
+    sleep,
+    isSleeping() {
+      return sleeping;
     },
     getState() {
-      return state;
+      return visualState;
     },
-    destroy() {
-      stop();
-      observer.disconnect();
-      document.removeEventListener("visibilitychange", onVisibility);
-      window.removeEventListener("pointermove", onPointerMove);
-      window.removeEventListener("pointerleave", onPointerLeave);
-      REDUCED.removeEventListener("change", onReducedChange);
-    },
+    destroy,
   };
 }

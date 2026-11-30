@@ -46,7 +46,10 @@ const els = {
   toast: document.getElementById("toast"),
 };
 
-const orb = createOrb(els.orb);
+const orb = createOrb(els.orb, {
+  onSleepChange: () => renderOrbCaption(),
+  onPet: () => showOrbCaption("orb.pet", 1600),
+});
 const chat = createChat(els.messages);
 const player = createPlayer();
 const recorder = createRecorder();
@@ -55,6 +58,7 @@ let socket = null;
 let appState = "idle";
 let settings = null;
 let toastTimer = 0;
+let orbCaptionTimer = 0;
 let voices = [];
 let previewAudio = null;
 let previewUrl = "";
@@ -80,7 +84,7 @@ const WAKE_SESSION_MS = 8000;
 const MUTE_KEY = "orbis.muted";
 
 function wakeWord() {
-  return (settings?.stt?.wake_word || "Orbis, réveille-toi").trim();
+  return (settings?.stt?.wake_word || "Orbis").trim();
 }
 
 function isMuted() {
@@ -106,8 +110,21 @@ function renderState() {
   const state = known.includes(appState) ? appState : "idle";
   els.statusPill.dataset.state = state;
   els.statusLabel.textContent = t(`status.${state}`);
-  els.orbCaption.textContent = t(`orb.${state === "offline" ? "idle" : state}`);
-  if (state !== "offline") orb.setState(state);
+  orb.setState(state);
+  renderOrbCaption();
+}
+
+function renderOrbCaption() {
+  const known = ["idle", "listening", "thinking", "speaking", "offline"];
+  const state = known.includes(appState) ? appState : "idle";
+  const key = state === "idle" && orb.isSleeping() ? "orb.sleeping" : `orb.${state}`;
+  els.orbCaption.textContent = t(key);
+}
+
+function showOrbCaption(key, duration = 1600) {
+  els.orbCaption.textContent = t(key);
+  clearTimeout(orbCaptionTimer);
+  orbCaptionTimer = window.setTimeout(renderOrbCaption, duration);
 }
 
 function setAppState(next) {
@@ -141,6 +158,7 @@ function clearWakeSession() {
 }
 
 function showWakeCue(turn) {
+  orb.wake();
   chat.clearPartial(turn);
   chat.showStatus(t("chat.wake"));
   armWakeSession();
@@ -151,6 +169,7 @@ function showWakeCue(turn) {
 }
 
 function applyServerState(state, turn) {
+  const previous = appState;
   setServerState(state);
   if (state === "thinking") {
     chat.showStatus(t("chat.thinking"));
@@ -174,6 +193,9 @@ function applyServerState(state, turn) {
     ) {
       stopMic({ notify: false });
     }
+  }
+  if (previous === "speaking" && (state === "listening" || state === "idle")) {
+    orb.react("happy", 1100);
   }
 }
 
@@ -427,7 +449,7 @@ async function saveSettings(event) {
         locale: els.settingSttLocale.value,
         vad_sensitivity: Number(els.settingVad.value),
         wake_enabled: els.settingWake.checked,
-        wake_word: els.settingWakeWord.value.trim() || "Orbis, réveille-toi",
+        wake_word: els.settingWakeWord.value.trim() || "Orbis",
       },
       llm,
       tts: { speed: Number(els.settingSpeed.value) },

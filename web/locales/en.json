@@ -16,7 +16,10 @@
     "idle": "I am here whenever you are ready.",
     "listening": "Go ahead, I am listening.",
     "thinking": "Looking for the best answer.",
-    "speaking": "Here is my answer."
+    "speaking": "Here is my answer.",
+    "offline": "I cannot reach the server.",
+    "sleeping": "I am listening. Say my name.",
+    "pet": "Pet Orbis"
   },
   "chat": {
     "welcome": "Hello. Ask your question out loud or type it. Speech recognition and synthesis stay on this Mac.",
@@ -55,7 +58,7 @@
     "continuous": "Continuous listening",
     "wake": "Wake word",
     "wakeWord": "Wake phrase",
-    "wakePlaceholder": "Orbis, réveille-toi",
+    "wakePlaceholder": "Orbis",
     "wakeFixed": "The phrase is tied to the installed local model.",
     "brain": "Model",
     "provider": "Provider",

@@ -16,7 +16,10 @@
     "idle": "Je t'écoute quand tu veux.",
     "listening": "Parle, je suis là.",
     "thinking": "Je cherche la meilleure réponse.",
-    "speaking": "Je te réponds."
+    "speaking": "Je te réponds.",
+    "offline": "Je n'arrive plus à joindre le serveur.",
+    "sleeping": "Je veille. Dis mon nom.",
+    "pet": "Caresser Orbis"
   },
   "chat": {
     "welcome": "Bonjour. Pose ta question à voix haute ou écris-la. La reconnaissance et la synthèse vocales restent sur ce Mac.",
@@ -55,7 +58,7 @@
     "continuous": "Écoute continue",
     "wake": "Mot d'éveil",
     "wakeWord": "Phrase d'éveil",
-    "wakePlaceholder": "Orbis, réveille-toi",
+    "wakePlaceholder": "Orbis",
     "wakeFixed": "La phrase est liée au modèle local installé.",
     "brain": "Cerveau",
     "provider": "Fournisseur",
