@@ -84,19 +84,32 @@ window before the question at its end is heard.
 - About 6 GB of free disk space for the default Gemma model and the optional
   voices.
 - Microphone and speech recognition permissions, granted on first use.
+- Windows and Linux are not supported for the voice pipeline. SpeechAnalyzer
+  and the Swift helper are macOS-only. A `.cmd` launcher would start the server
+  without working recognition, so the project does not ship one.
 
-### Getting started
+### Quick start
 
 ```sh
 git clone https://github.com/infinition/orbis.git
 cd orbis
+./scripts/start.sh
+```
+
+The script installs the Python dependencies, builds the Swift helper when it is
+missing or older than its source, starts the server and opens
+<http://127.0.0.1:8765>. `ORBIS_NO_BROWSER=1` disables the browser. `ORBIS_HOST`
+and `ORBIS_PORT` change the bind address.
+
+The same steps can be run separately:
+
+```sh
 uv sync --extra dev
 ./native/build.sh
 ./scripts/dev.sh
 ```
 
-Open <http://127.0.0.1:8765>. `scripts/run.sh` starts the same server without
-the reload watcher. `ORBIS_HOST` and `ORBIS_PORT` change the bind address.
+`scripts/run.sh` starts the server without the reload watcher.
 
 The first voice turn downloads the default Gemma model through `mlx-lm`. Later
 turns reuse the local copy. If the download is not wanted, open Settings,
@@ -234,20 +247,33 @@ fenêtre avant que la question finale soit entendue.
   optionnelles.
 - Les autorisations microphone et reconnaissance vocale, demandées au premier
   usage.
+- Windows et Linux ne sont pas pris en charge pour le pipeline vocal.
+  SpeechAnalyzer et le helper Swift sont propres à macOS. Un lanceur `.cmd`
+  démarrerait le serveur sans reconnaissance fonctionnelle, donc le projet
+  n'en fournit pas.
 
-### Installation
+### Démarrage rapide
 
 ```sh
 git clone https://github.com/infinition/orbis.git
 cd orbis
+./scripts/start.sh
+```
+
+Le script installe les dépendances Python, compile le helper Swift s'il manque
+ou s'il est plus ancien que sa source, démarre le serveur et ouvre
+<http://127.0.0.1:8765>. `ORBIS_NO_BROWSER=1` désactive le navigateur.
+`ORBIS_HOST` et `ORBIS_PORT` changent l'adresse d'écoute.
+
+Les mêmes étapes peuvent être lancées séparément :
+
+```sh
 uv sync --extra dev
 ./native/build.sh
 ./scripts/dev.sh
 ```
 
-Ouvrir <http://127.0.0.1:8765>. `scripts/run.sh` lance le même serveur sans
-rechargement automatique. `ORBIS_HOST` et `ORBIS_PORT` changent l'adresse
-d'écoute.
+`scripts/run.sh` lance le serveur sans rechargement automatique.
 
 Le premier tour vocal télécharge le modèle Gemma par défaut avec `mlx-lm`. Les
 tours suivants réutilisent la copie locale. Pour éviter le téléchargement,
