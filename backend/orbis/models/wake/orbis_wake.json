@@ -1,17 +1,23 @@
 {
   "label": "orbis_wake",
-  "phrase": "Orbis, réveille-toi",
-  "threshold": 0.95,
+  "phrase": "Orbis",
+  "threshold": 0.98,
   "sample_rate": 16000,
   "frame_samples": 1280,
-  "patience": 3,
+  "patience": 2,
   "model": "orbis_wake.onnx",
   "melspec_model": "melspectrogram.onnx",
   "embedding_model": "embedding_model.onnx",
   "metrics": {
-    "validation_hours": 10.7,
-    "false_accepts_per_hour": 1.03,
-    "synthetic_recall": 0.86,
-    "synthetic_false_per_hour": 0.7
+    "val_pos_mean": 0.9762921929359436,
+    "val_pos_min": 0.008529816754162312,
+    "val_neg_mean": 0.011415665037930012,
+    "val_neg_max": 0.9977540373802185,
+    "val_pos_recall": 0.944,
+    "val_neg_fpr": 0.00085,
+    "train_pos_mean": 0.9903546571731567,
+    "train_neg_mean": 0.011525128036737442,
+    "oww_max": 0.9980610013008118,
+    "oww_false_per_hour": 4.21
   }
 }

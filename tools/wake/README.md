@@ -1,12 +1,15 @@
 # Mot d'éveil local
 
 Pipeline qui produit `backend/orbis/models/wake/orbis_wake.onnx`, le
-classifieur qui détecte la phrase « Orbis, réveille-toi » sur l'appareil.
+classifieur qui détecte le nom « Orbis » sur l'appareil.
 
-Le détecteur utilise les modèles publics de traits openWakeWord
-(melspectrogramme et embeddings audio). Seul le classifieur final est entraîné
-ici, sur des voix françaises synthétisées localement. Aucun audio de
-l'utilisateur n'est collecté ni envoyé sur un service.
+Le corpus couvre le nom seul, les variantes prononcées et écrites proches
+(Orbiss, Orbice, Orbisse, Orby, Aubis, Hors bis) et quelques commandes qui
+suivent le nom. Les négatifs incluent les mots de la famille « orbite » et des
+phrases courantes. Le détecteur utilise les modèles publics de traits
+openWakeWord (melspectrogramme et embeddings audio). Seul le classifieur final
+est entraîné ici, sur des voix françaises synthétisées localement. Aucun audio
+de l'utilisateur n'est collecté ni envoyé sur un service.
 
 ## Prérequis
 

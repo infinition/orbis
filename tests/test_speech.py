@@ -156,3 +156,46 @@ def test_strip_wake_rejects_a_similar_sounding_sentence() -> None:
     matched, remainder = strip_wake("Ouais mais attends", "Orbis, réveille-toi")
     assert not matched
     assert remainder == "Ouais mais attends"
+
+
+def test_strip_wake_accepts_the_name_alone_and_its_variants() -> None:
+    for text in (
+        "Orbis",
+        "Orbiss",
+        "Orbice",
+        "Orbisse",
+        "Orby",
+        "Aubis",
+        "Hors bis",
+        "Hé, Orbis",
+    ):
+        matched, remainder = strip_wake(text, "Orbis")
+        assert matched, text
+        assert remainder == ""
+
+
+def test_strip_wake_keeps_the_command_after_the_name() -> None:
+    matched, remainder = strip_wake("Orbiss, quelle heure est-il ?", "Orbis")
+    assert matched
+    assert remainder == "quelle heure est-il ?"
+
+
+def test_strip_wake_still_removes_the_old_suffix() -> None:
+    matched, remainder = strip_wake(
+        "Orbis, réveille-toi, quelle heure est-il ?", "Orbis"
+    )
+    assert matched
+    assert remainder == "quelle heure est-il ?"
+
+
+def test_strip_wake_rejects_orbit_words_and_common_speech() -> None:
+    for text in (
+        "Orbite",
+        "Orbital",
+        "L'orbite basse",
+        "Ouais mais attends",
+        "Au lit",
+    ):
+        matched, remainder = strip_wake(text, "Orbis")
+        assert not matched, text
+        assert remainder == text

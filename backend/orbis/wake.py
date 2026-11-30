@@ -1,9 +1,10 @@
 """Détection locale du mot d'éveil avec un classifieur openWakeWord.
 
-Le modèle est un petit réseau entraîné pour la phrase « Orbis, réveille-toi ».
-Il consomme les embeddings du melspectrogramme et du modèle d'embedding
-openWakeWord, tous deux embarqués dans le projet. Le calcul des features est
-réimplémenté ici avec onnxruntime, sans dépendre du paquet openwakeword.
+Le modèle est un petit réseau entraîné pour le nom « Orbis » et ses variantes
+acoustiques proches. Il consomme les embeddings du melspectrogramme et du
+modèle d'embedding openWakeWord, tous deux embarqués dans le projet. Le calcul
+des features est réimplémenté ici avec onnxruntime, sans dépendre du paquet
+openwakeword.
 Aucun appel réseau n'est effectué au démarrage ni pendant l'écoute.
 """
 

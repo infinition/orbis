@@ -33,6 +33,12 @@ ROOT = Path(os.environ.get("ORBIS_KWS_DIR", Path(__file__).resolve().parent))
 DATA = ROOT / "data"
 FEATURES = ROOT / "features"
 OUT = ROOT / "out"
+MODEL_DIR = Path(
+    os.environ.get(
+        "ORBIS_WAKE_MODEL_DIR",
+        Path(__file__).resolve().parents[2] / "backend" / "orbis" / "models" / "wake",
+    )
+)
 
 
 def load_wav(path: Path) -> np.ndarray:
@@ -54,7 +60,17 @@ def normalize_audio(audio: np.ndarray) -> np.ndarray:
 class Featurizer:
     def __init__(self) -> None:
         from openwakeword.utils import AudioFeatures
-        self.features = AudioFeatures()
+
+        melspec = MODEL_DIR / "melspectrogram.onnx"
+        embedding = MODEL_DIR / "embedding_model.onnx"
+        if not melspec.exists() or not embedding.exists():
+            raise FileNotFoundError(
+                f"modeles de traits introuvables dans {MODEL_DIR}"
+            )
+        self.features = AudioFeatures(
+            melspec_model_path=str(melspec),
+            embedding_model_path=str(embedding),
+        )
 
     def embed(self, clips: list[np.ndarray]) -> list[np.ndarray]:
         lengths = [len(clip) for clip in clips]
@@ -133,20 +149,38 @@ ROW_SECONDS = 0.08
 ROW_FIELD_SECONDS = 0.775
 
 
+WAKE_VARIANTS = (
+    "orbis",
+    "orbiss",
+    "orbice",
+    "orbisse",
+    "orbisses",
+    "orbys",
+    "orby",
+    "orbi",
+    "horbis",
+    "horsbis",
+    "aubis",
+)
+
+
 def wake_fraction(text: str) -> float:
     """Part approximative de l'audio occupee par le mot d'eveil."""
     low = re.sub(r"[^\w\s'-]", " ", text.lower())
-    end = low.find("réveille-toi")
-    if end < 0:
-        end = low.find("réveille toi")
-    if end < 0:
+    flat = re.sub(r"[^\w]+", "", low)
+    found = [
+        (flat.find(variant), -len(variant), variant)
+        for variant in WAKE_VARIANTS
+        if flat.find(variant) >= 0
+    ]
+    if not found:
         return 1.0
-    end += len("réveille-toi")
-    tail = re.sub(r"[^\w]+", "", low[end:])
+    start, negative_length, _ = min(found)
+    end = start - negative_length
+    tail = flat[end:]
     if not tail:
         return 1.0
-    head = re.sub(r"[^\w]+", "", low[:end])
-    return len(head) / max(1, len(head) + len(tail))
+    return end / max(1, len(flat))
 
 
 def windows_for_positive(
@@ -521,7 +555,7 @@ def main() -> None:
 
     meta = {
         "label": "orbis_wake",
-        "phrase": "Orbis, réveille-toi",
+        "phrase": "Orbis",
         "threshold": round(best_threshold, 3),
         "sample_rate": SR,
         "frame_samples": 1280,

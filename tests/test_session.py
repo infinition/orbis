@@ -64,7 +64,7 @@ class FakeWake:
 def wake_settings(monkeypatch):
     settings = config.Settings()
     settings.stt.wake_enabled = True
-    settings.stt.wake_word = "Orbis, réveille-toi"
+    settings.stt.wake_word = "Orbis"
     monkeypatch.setattr(config, "_settings", settings)
     yield settings
     config._settings = None
@@ -88,7 +88,7 @@ async def test_wake_word_opens_one_command_window(
 
     session.open_session()
     session._wake_cue_turn = 1
-    session._stt = FakeSTT("Orbis, réveille-toi")
+    session._stt = FakeSTT("Orbis")
     await session.finish_stt(1)
     assert session.session_active()
     assert spoken == []
@@ -116,7 +116,7 @@ async def test_wake_word_and_question_in_one_phrase(
 ) -> None:
     session, spoken = await make_session(monkeypatch)
     session.open_session()
-    session._stt = FakeSTT("Orbis, réveille-toi, quelle heure est-il ?")
+    session._stt = FakeSTT("Orbis, quelle heure est-il ?")
     await session.finish_stt(1)
     assert spoken == ["quelle heure est-il ?"]
     assert not session.session_active()

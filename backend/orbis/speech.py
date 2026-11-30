@@ -33,6 +33,22 @@ ABBREVIATIONS = {
 TERMINALS = ".!?…"
 CLOSERS = "\"»”’)]}"
 SOFT_BREAKS = " :;,"
+WAKE_NAME = "orbis"
+WAKE_NAME_VARIANTS = (
+    "orbis",
+    "orbiss",
+    "orbice",
+    "orbisse",
+    "orbisses",
+    "orbys",
+    "orby",
+    "orbi",
+    "horbis",
+    "horsbis",
+    "aubis",
+)
+WAKE_NAME_BLOCKED = ("orbit",)
+LSTRIP_CHARS = " \t\n\r,;:!?.…-«»\"'"
 
 
 def normalize_text(text: str) -> str:
@@ -48,6 +64,9 @@ def normalize_text(text: str) -> str:
 
 def wake_phrases(value: str | None) -> list[str]:
     """Liste de variantes du mot d'éveil, sans espaces internes."""
+    whole = normalize_text(value or "").replace(" ", "")
+    if whole == WAKE_NAME:
+        return list(WAKE_NAME_VARIANTS)
     parts = re.split(r"[,;\n]+", value or "")
     phrases: list[str] = []
     for part in parts:
@@ -124,6 +143,44 @@ def _starts_with_full(flat: str, full: str) -> bool:
     return any(_distance(flat[:size], full) <= 2 for size in range(low, high + 1))
 
 
+def _is_wake_name(value: str | None) -> bool:
+    return normalize_text(value or "").replace(" ", "") == WAKE_NAME
+
+
+def _strip_old_suffix(text: str) -> str:
+    """Retire « réveille-toi » quand il suit encore le nom."""
+    matches = list(re.finditer(r"[^\W_]+", text, re.UNICODE))
+    if not matches:
+        return text
+    tokens = [normalize_text(match.group(0)) for match in matches]
+    for size in (2, 1):
+        if len(tokens) < size:
+            continue
+        if "".join(tokens[:size]) == "reveilletoi":
+            return text[matches[size - 1].end() :].lstrip(LSTRIP_CHARS)
+    return text
+
+
+def _strip_name(text: str) -> tuple[bool, str]:
+    """Accepte le nom seul et ses variantes, sans confondre « orbite »."""
+    matches = list(re.finditer(r"[^\W_]+", text, re.UNICODE))
+    tokens = [normalize_text(match.group(0)) for match in matches]
+    for start in range(min(3, len(tokens))):
+        for size in (1, 2):
+            end = start + size
+            if end > len(tokens):
+                continue
+            candidate = "".join(tokens[start:end])
+            if candidate not in WAKE_NAME_VARIANTS:
+                continue
+            if any(token.startswith(WAKE_NAME_BLOCKED) for token in tokens[start:end]):
+                continue
+            remainder = text[matches[end - 1].end() :].lstrip(LSTRIP_CHARS)
+            remainder = _strip_old_suffix(remainder)
+            return True, remainder.strip()
+    return False, text
+
+
 def strip_wake(text: str, phrase: str | None) -> tuple[bool, str]:
     """Retire la phrase d'éveil complète, puis retombe sur ses fragments.
 
@@ -131,6 +188,8 @@ def strip_wake(text: str, phrase: str | None) -> tuple[bool, str]:
     uniquement à nettoyer la transcription Apple : « Orbis, réveille-toi,
     quelle heure est-il ? » doit devenir « quelle heure est-il ? ».
     """
+    if _is_wake_name(phrase):
+        return _strip_name(text)
     parts = wake_phrases(phrase)
     full = normalize_text(phrase or "").replace(" ", "")
     candidates = ([full] if full else []) + parts
