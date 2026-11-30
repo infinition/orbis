@@ -135,3 +135,24 @@ def test_strip_wake_treats_a_partial_phrase_as_wake_only() -> None:
         matched, remainder = strip_wake(text, "Orbis, réveille-toi")
         assert matched, text
         assert remainder == ""
+
+
+def test_strip_wake_prefers_the_full_phrase_over_a_partial_match() -> None:
+    matched, remainder = strip_wake(
+        "Orby, réveille-toi, quelle heure est-il ?",
+        "Orbis, réveille-toi",
+    )
+    assert matched
+    assert remainder == "quelle heure est-il ?"
+
+
+def test_strip_wake_accepts_the_name_followed_by_a_command() -> None:
+    matched, remainder = strip_wake("Orbis, mets la musique", "Orbis, réveille-toi")
+    assert matched
+    assert remainder == "mets la musique"
+
+
+def test_strip_wake_rejects_a_similar_sounding_sentence() -> None:
+    matched, remainder = strip_wake("Ouais mais attends", "Orbis, réveille-toi")
+    assert not matched
+    assert remainder == "Ouais mais attends"

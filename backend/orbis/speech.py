@@ -81,13 +81,15 @@ def _distance(left: str, right: str) -> int:
     return previous[-1]
 
 
-def detect_wake(text: str, phrases: list[str]) -> tuple[bool, str]:
-    """Repère le mot d'éveil et renvoie le reste de la phrase d'origine."""
+def _detect_wake(
+    text: str, phrases: list[str]
+) -> tuple[bool, str, int, int]:
+    """Repère le mot d'éveil, avec la taille et le début du fragment trouvé."""
     matches = list(re.finditer(r"[^\W_]+", text, re.UNICODE))
     if not matches:
-        return False, ""
+        return False, "", 0, 0
     tokens = [normalize_text(match.group(0)) for match in matches]
-    best: tuple[tuple[int, int, int], int] | None = None
+    best: tuple[tuple[int, int, int], int, int] | None = None
     for start in range(min(3, len(tokens))):
         for size in range(1, min(3, len(tokens) - start) + 1):
             candidate = "".join(tokens[start : start + size])
@@ -96,14 +98,30 @@ def detect_wake(text: str, phrases: list[str]) -> tuple[bool, str]:
                 distance = _distance(candidate, phrase)
                 if distance > threshold:
                     continue
-                score = (distance, -size, start)
+                score = (-size, distance, start)
                 if best is None or score < best[0]:
-                    best = (score, start + size)
+                    best = (score, start, size)
     if best is None:
-        return False, ""
-    end = best[1]
+        return False, "", 0, 0
+    start, size = best[1], best[2]
+    end = start + size
     remainder = text[matches[end - 1].end() :].lstrip(" \t\n\r,;:!?.…-«»\"'")
-    return True, remainder.strip()
+    return True, remainder.strip(), size, start
+
+
+def detect_wake(text: str, phrases: list[str]) -> tuple[bool, str]:
+    """Repère le mot d'éveil et renvoie le reste de la phrase d'origine."""
+    matched, remainder, _, _ = _detect_wake(text, phrases)
+    return matched, remainder
+
+
+def _starts_with_full(flat: str, full: str) -> bool:
+    """Vérifie que la transcription commence par la phrase d'éveil complète."""
+    if not flat or not full:
+        return False
+    low = max(1, len(full) - 2)
+    high = min(len(flat), len(full) + 2)
+    return any(_distance(flat[:size], full) <= 2 for size in range(low, high + 1))
 
 
 def strip_wake(text: str, phrase: str | None) -> tuple[bool, str]:
@@ -116,9 +134,27 @@ def strip_wake(text: str, phrase: str | None) -> tuple[bool, str]:
     parts = wake_phrases(phrase)
     full = normalize_text(phrase or "").replace(" ", "")
     candidates = ([full] if full else []) + parts
-    matched, remainder = detect_wake(text, candidates)
+    matched, remainder, size, _ = _detect_wake(text, candidates)
     if matched:
-        return True, remainder
+        if len(parts) <= 1:
+            return True, remainder
+        flat = normalize_text(text).replace(" ", "")
+        if _starts_with_full(flat, full) or not remainder.strip():
+            return True, remainder
+        # Un mot isolé proche du premier fragment suffit s'il est exact.
+        # Cela accepte « Orbis, mets la musique » quand la transcription
+        # omet « réveille-toi », sans confondre « ouais » avec « Orbis ».
+        if size == 1:
+            tokens = [
+                normalize_text(token)
+                for token in re.findall(r"[^\W_]+", text, re.UNICODE)
+            ]
+            first_variants = {parts[0]}
+            if parts[0].endswith("ss"):
+                first_variants.add(parts[0][:-1])
+            if tokens and tokens[0] in first_variants:
+                return True, remainder
+        return False, text
     tokens = [normalize_text(token) for token in re.findall(r"[^\W_]+", text, re.UNICODE)]
     wake_tokens = {
         normalize_text(token)
