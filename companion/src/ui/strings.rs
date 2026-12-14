@@ -34,7 +34,7 @@ pub fn status_label(state: OrbState) -> &'static str {
 }
 
 pub fn caption(state: OrbState, sleeping: bool) -> &'static str {
-    if sleeping && state == OrbState::Idle {
+    if sleeping && matches!(state, OrbState::Idle | OrbState::Listening) {
         return match lang() {
             Lang::Fr => "Je veille. Dis mon nom.",
             Lang::En => "I am listening. Say my name.",

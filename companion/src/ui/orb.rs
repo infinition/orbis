@@ -114,7 +114,10 @@ impl Visual {
             OrbReaction::Surprised => return Visual::Surprised,
             OrbReaction::None => {}
         }
-        if r.sleeping && r.state == OrbState::Idle {
+        if r.sleeping
+            && matches!(r.state, OrbState::Idle | OrbState::Listening)
+            && !r.active_listen
+        {
             return Visual::Sleep;
         }
         match r.state {

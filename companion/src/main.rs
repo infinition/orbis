@@ -61,10 +61,16 @@ const TICK_SAMPLES: usize = 320;
 
 // UI timings.
 const SLEEP_AFTER_MS: u64 = 30_000;
+const SLEEP_DIM_MS: u64 = 60_000;
 const FOLLOWUP_MS: u64 = 8_000;
 const WAKE_CUE_MS: u64 = 2_500;
 const MAX_TEXT_BYTES: usize = 1536;
 const LISTEN_WINDOW_MS: u64 = 8_000;
+
+// Panel brightness: CO5300 command 0x51 level, dimmed while sleeping then
+// the panel is put to sleep entirely after SLEEP_DIM_MS.
+const BRIGHTNESS_ACTIVE: u8 = 0xD0;
+const BRIGHTNESS_SLEEP: u8 = 0x40;
 
 /// On-screen feedback state that is not part of the network session.
 struct UiState {
@@ -82,6 +88,15 @@ struct UiState {
     user_text: Vec<u8>,
     user_turn: u32,
     user_rev: u32,
+    /// Spoken audio accounting for the current reply, in 24 kHz source
+    /// samples, used to reveal the reply text word by word while it plays.
+    speech_total: u64,
+    speech_played: u64,
+    speech_done: bool,
+    speech_scored: bool,
+    speech_wps: f32,
+    reveal_words: usize,
+    reveal_len: usize,
     gaze_x: f32,
     gaze_y: f32,
     gaze_tx: f32,
@@ -106,6 +121,13 @@ impl UiState {
             user_text: Vec::with_capacity(MAX_TEXT_BYTES),
             user_turn: u32::MAX,
             user_rev: 0,
+            speech_total: 0,
+            speech_played: 0,
+            speech_done: false,
+            speech_scored: false,
+            speech_wps: 2.6,
+            reveal_words: 0,
+            reveal_len: 0,
             gaze_x: 0.0,
             gaze_y: 0.0,
             gaze_tx: 0.0,
@@ -168,20 +190,108 @@ impl UiState {
                 .map_or(false, |until| now < until)
     }
 
+    fn reset_speech(&mut self) {
+        self.speech_total = 0;
+        self.speech_played = 0;
+        self.speech_done = false;
+        self.speech_scored = false;
+        self.reveal_words = 0;
+        self.reveal_len = 0;
+    }
+
+    /// Stop pacing the current reply and show it in full from now on.
+    fn abandon_speech(&mut self) {
+        self.reset_speech();
+        self.speech_done = true;
+    }
+
     fn append_text(&mut self, turn: u32, bytes: &[u8]) {
         if self.text_turn != turn {
             self.text_turn = turn;
             self.text.clear();
+            self.reset_speech();
         }
         push_text_tail(&mut self.text, bytes);
         self.text_rev = self.text_rev.wrapping_add(1);
     }
 
     fn set_text(&mut self, turn: u32, bytes: &[u8]) {
+        if self.text_turn != turn {
+            self.reset_speech();
+        }
         self.text_turn = turn;
         self.text.clear();
         push_text_tail(&mut self.text, bytes);
         self.text_rev = self.text_rev.wrapping_add(1);
+    }
+
+    fn visible_text(&self) -> &[u8] {
+        let end = self.reveal_len.min(self.text.len());
+        &self.text[..end]
+    }
+
+    /// Advance the word-by-word reveal from real playback progress.
+    fn update_reveal(&mut self, state: OrbState) {
+        let len = self.text.len();
+        if len == 0 {
+            if self.reveal_len != 0 {
+                self.reveal_len = 0;
+                self.text_rev = self.text_rev.wrapping_add(1);
+            }
+            return;
+        }
+        let text = core::str::from_utf8(&self.text).unwrap_or("");
+        let words = word_count(text);
+        let complete = self.silent
+            || if self.speech_total == 0 {
+                self.speech_done || !matches!(state, OrbState::Thinking | OrbState::Speaking)
+            } else {
+                self.speech_done && self.speech_played >= self.speech_total
+            };
+        if complete {
+            if self.speech_total > 0
+                && self.speech_done
+                && !self.speech_scored
+                && self.speech_played >= self.speech_total
+                && words > 0
+            {
+                self.speech_scored = true;
+                let seconds = self.speech_total as f32 / 24000.0;
+                let rate = words as f32 / seconds.max(0.1);
+                if (1.0..=6.0).contains(&rate) {
+                    self.speech_wps = self.speech_wps * 0.6 + rate * 0.4;
+                }
+            }
+            self.reveal_words = words;
+            self.set_reveal_len(len);
+            return;
+        }
+        if self.speech_total == 0 || self.speech_played == 0 || words == 0 {
+            self.set_reveal_len(0);
+            return;
+        }
+        let denom = if self.speech_done {
+            self.speech_total as f32
+        } else {
+            let estimated = words as f32 * 24000.0 / self.speech_wps;
+            (self.speech_total as f32).max(estimated)
+        };
+        let frac = (self.speech_played as f32 / denom.max(1.0)).clamp(0.0, 1.0);
+        let target = (libm::ceilf(words as f32 * frac) as usize).clamp(1, words);
+        if target > self.reveal_words {
+            self.reveal_words = target;
+        } else if self.reveal_words > words {
+            self.reveal_words = words;
+        }
+        let end = prefix_end(text, self.reveal_words);
+        self.set_reveal_len(end);
+    }
+
+    fn set_reveal_len(&mut self, len: usize) {
+        if len != self.reveal_len {
+            self.reveal_len = len;
+            self.text_rev = self.text_rev.wrapping_add(1);
+        }
     }
 
     fn set_user_text(&mut self, turn: u32, bytes: &[u8]) {
@@ -201,6 +311,7 @@ impl UiState {
         self.text_turn = turn;
         self.text.clear();
         self.text_rev = self.text_rev.wrapping_add(1);
+        self.reset_speech();
     }
 
     fn reset_transcript(&mut self) {
@@ -210,6 +321,7 @@ impl UiState {
         self.text_turn = u32::MAX;
         self.text.clear();
         self.text_rev = self.text_rev.wrapping_add(1);
+        self.reset_speech();
     }
 
     fn followup_ms(&self, now: Instant) -> u32 {
@@ -238,6 +350,44 @@ fn push_text_tail(buf: &mut Vec<u8>, add: &[u8]) {
         }
         buf.drain(..start);
     }
+}
+
+fn word_count(s: &str) -> usize {
+    let mut count = 0usize;
+    let mut in_word = false;
+    for ch in s.chars() {
+        if ch.is_whitespace() {
+            in_word = false;
+        } else if !in_word {
+            in_word = true;
+            count += 1;
+        }
+    }
+    count
+}
+
+/// Byte offset just past the end of the `words` first whitespace-separated
+/// words, always landing on a UTF-8 boundary.
+fn prefix_end(s: &str, words: usize) -> usize {
+    if words == 0 {
+        return 0;
+    }
+    let mut count = 0usize;
+    let mut in_word = false;
+    for (i, ch) in s.char_indices() {
+        if ch.is_whitespace() {
+            if in_word {
+                count += 1;
+                if count >= words {
+                    return i;
+                }
+                in_word = false;
+            }
+        } else {
+            in_word = true;
+        }
+    }
+    s.len()
 }
 
 /// Apply a server state message to the session and visual state.
@@ -307,9 +457,13 @@ fn handle_text(
             session.turn_id = orbis::json_u32(t, "turn_id").unwrap_or(0);
             session.followup = orbis::json_bool(t, "followup").unwrap_or(false);
             *pending_followup = session.followup;
+            ui_fx.speech_done = true;
             if let Some(bytes) = orbis::json_text(t, "text") {
                 ui_fx.set_text(session.turn_id, &bytes);
             }
+        }
+        Some("audio_end") => {
+            ui_fx.speech_done = true;
         }
         _ => {}
     }
@@ -511,22 +665,6 @@ async fn main(_spawner: Spawner) {
     if let Err(e) = audio_codec.init() {
         println!("[CODEC] ES8311 init failed: {:?}", e);
     }
-    // Boot chime: a short 440 Hz tone confirms the speaker path.
-    if audio_codec.unmute().is_ok() {
-        pa_en.set_high();
-        let mut phase: u32 = 0;
-        let mut tone = [0i16; 256];
-        for _ in 0..18 {
-            for s in tone.iter_mut() {
-                phase = phase.wrapping_add(1802);
-                *s = if phase & 0x8000 == 0 { 4000 } else { -4000 };
-            }
-            let _ = audio.playback_mono(&tone);
-            let _ = audio.capture_mono(&mut scratch);
-            Timer::after(Duration::from_millis(16)).await;
-        }
-        pa_en.set_low();
-    }
     let _ = audio_codec.shutdown();
 
     let mut mic_codec = Es7210::new(RefCellDevice::new(&i2c_ref));
@@ -575,7 +713,11 @@ async fn main(_spawner: Spawner) {
     let mut next_touch = Instant::now();
     let mut next_battery = Instant::now();
     let mut next_bottom = Instant::now();
+    let mut next_reveal = Instant::now();
     let mut force_render = true;
+    let mut sleep_since: Option<Instant> = None;
+    let mut screen_dim = false;
+    let mut screen_off = false;
     let mut bottom_dirty = true;
     let mut battery_pct: Option<u8> = None;
     let mut charging = false;
@@ -659,6 +801,7 @@ async fn main(_spawner: Spawner) {
                     ui_fx.wake_cue_until = None;
                     ui_fx.followup_until = None;
                     ui_fx.listen_until = None;
+                    ui_fx.reset_speech();
                     force_render = true;
                     bottom_dirty = true;
                     next_reconnect = now + Duration::from_secs(1);
@@ -769,6 +912,7 @@ async fn main(_spawner: Spawner) {
                         if !ui_fx.silent && b.len() >= 5 && b[0] == 2 {
                             let samples = (b.len() - 5) / 2;
                             println!("[AUD] {} samples", samples);
+                            ui_fx.speech_total = ui_fx.speech_total.saturating_add(samples as u64);
                             playback_in.reserve(samples);
                             for i in 0..samples {
                                 let lo = b[5 + 2 * i] as u16;
@@ -807,6 +951,7 @@ async fn main(_spawner: Spawner) {
             ui_fx.wake_cue_until = None;
             ui_fx.followup_until = None;
             ui_fx.listen_until = None;
+            ui_fx.reset_speech();
             force_render = true;
             bottom_dirty = true;
             next_reconnect = Instant::now() + Duration::from_secs(1);
@@ -860,6 +1005,9 @@ async fn main(_spawner: Spawner) {
             if playback_pos < playback_in.len() {
                 let (consumed, produced) =
                     resampler.feed(&playback_in[playback_pos..], &mut out);
+                if consumed > 0 {
+                    ui_fx.speech_played = ui_fx.speech_played.saturating_add(consumed as u64);
+                }
                 playback_pos += consumed;
                 if playback_pos >= playback_in.len() {
                     playback_in.clear();
@@ -957,19 +1105,29 @@ async fn main(_spawner: Spawner) {
         // Audio being played keeps the orb in the speaking look.
         let ui_playing = playback_pos < playback_in.len() || pa_active;
         let ui_state = display_state(state, ui_playing);
+        if now >= next_reveal {
+            next_reveal = now + Duration::from_millis(20);
+            ui_fx.update_reveal(ui_state);
+        }
 
         ui_fx.expire(now);
+        let active_listen = ui_fx.active_listen(now, ui_state);
+        let followup_ms = ui_fx.followup_ms(now);
+        let wake_cue_active = ui_fx
+            .wake_cue_until
+            .map_or(false, |until| now < until);
         if ui_fx.reaction == OrbReaction::None
             && !ui_fx.sleeping
-            && ui_state == OrbState::Idle
+            && matches!(ui_state, OrbState::Idle | OrbState::Listening)
+            && !active_listen
+            && followup_ms == 0
+            && !wake_cue_active
             && (now - ui_fx.last_activity) >= Duration::from_millis(SLEEP_AFTER_MS)
         {
             ui_fx.sleeping = true;
             force_render = true;
             bottom_dirty = true;
         }
-        let sleeping_now = ui_fx.sleeping && ui_state == OrbState::Idle && ui_fx.reaction == OrbReaction::None;
-        let active_listen = ui_fx.active_listen(now, ui_state);
 
         // === Input ===
         let pressed = boot_button.is_low();
@@ -987,6 +1145,7 @@ async fn main(_spawner: Spawner) {
                             last_audio_output = None;
                             pending_followup = false;
                             ui_fx.followup_until = None;
+                            ui_fx.abandon_speech();
                         }
                         if let Some(client) = ws.as_mut() {
                             client.queue_text(cmd);
@@ -1023,6 +1182,9 @@ async fn main(_spawner: Spawner) {
                         ui_fx.gaze_tx = dx * 100.0;
                         ui_fx.gaze_ty = dy * 100.0;
                         ui_fx.last_touch = Some(now);
+                        if ui_fx.sleeping {
+                            ui_fx.note_activity(now);
+                        }
                     }
                     if let Some(sw) = swipe {
                         match sw {
@@ -1062,6 +1224,7 @@ async fn main(_spawner: Spawner) {
                                             let _ = audio_codec.shutdown();
                                         }
                                     }
+                                    ui_fx.abandon_speech();
                                     bottom_dirty = true;
                                 } else if chrome::mic_button_hit(x, y) {
                                     if session.mic_active {
@@ -1121,11 +1284,63 @@ async fn main(_spawner: Spawner) {
             }
         }
 
+        let active_listen = ui_fx.active_listen(now, ui_state);
+        let followup_ms = ui_fx.followup_ms(now);
+        let sleeping_now = ui_fx.sleeping
+            && matches!(ui_state, OrbState::Idle | OrbState::Listening)
+            && !active_listen
+            && ui_fx.reaction == OrbReaction::None;
+
+        // Progressive sleep: dim and slow the orb to 1 Hz for one minute,
+        // then power the panel off. Touch, button or server activity wakes it.
+        if sleeping_now {
+            if sleep_since.is_none() {
+                sleep_since = Some(now);
+                screen_dim = true;
+                display.set_brightness(BRIGHTNESS_SLEEP);
+                println!("[PWR] sleep dim");
+                force_render = true;
+                bottom_dirty = true;
+            }
+            if screen_dim
+                && !screen_off
+                && now - sleep_since.unwrap() >= Duration::from_millis(SLEEP_DIM_MS)
+            {
+                display.display_off();
+                screen_dim = false;
+                screen_off = true;
+                println!("[PWR] screen off");
+            }
+        } else {
+            if screen_off || screen_dim {
+                if screen_off {
+                    display.display_on();
+                    screen_off = false;
+                }
+                println!("[PWR] wake");
+                display.set_brightness(BRIGHTNESS_ACTIVE);
+                screen_dim = false;
+                last_header = None;
+                force_render = true;
+                bottom_dirty = true;
+                next_render = now;
+                next_bottom = now;
+            }
+            sleep_since = None;
+        }
+
         // === Render ===
         let offline_slow = ui_state == OrbState::Offline && ui_fx.reaction == OrbReaction::None;
         let render_due = now >= next_render || force_render;
-        if render_due {
-            next_render = now + Duration::from_millis(if offline_slow { 200 } else { 33 });
+        if render_due && !screen_off {
+            let interval = if sleeping_now {
+                1000
+            } else if offline_slow {
+                200
+            } else {
+                33
+            };
+            next_render = now + Duration::from_millis(interval);
             force_render = false;
 
             // Gaze follows a recent touch, then eases back to center.
@@ -1182,13 +1397,12 @@ async fn main(_spawner: Spawner) {
             battery_pct,
             charging,
         };
-        if last_header != Some(header_info) {
+        if !screen_off && last_header != Some(header_info) {
             last_header = Some(header_info);
             chrome::render_header_to_display(&mut display, &mut band_buf, &header_info);
         }
 
         // Bottom panel: continuous refresh while animated, otherwise on change.
-        let followup_ms = ui_fx.followup_ms(now);
         let wake_cue_now = ui_state == OrbState::Listening
             && ui_fx
                 .wake_cue_until
@@ -1214,11 +1428,11 @@ async fn main(_spawner: Spawner) {
             || matches!(ui_state, OrbState::Thinking | OrbState::Speaking)
             || followup_ms > 0
             || ui_fx.reaction != OrbReaction::None;
-        if now >= next_bottom && (bottom_dirty || bottom_animated) {
+        if !screen_off && now >= next_bottom && (bottom_dirty || bottom_animated) {
             let full = bottom_dirty;
             bottom_dirty = false;
             next_bottom = now + Duration::from_millis(45);
-            let text_str = core::str::from_utf8(&ui_fx.text).unwrap_or("");
+            let text_str = core::str::from_utf8(ui_fx.visible_text()).unwrap_or("");
             let user_str = core::str::from_utf8(&ui_fx.user_text).unwrap_or("");
             let info = BottomInfo {
                 silent: ui_fx.silent,
@@ -1226,6 +1440,7 @@ async fn main(_spawner: Spawner) {
                 sleeping: sleeping_now,
                 user_text: user_str,
                 text: text_str,
+                reply_present: !ui_fx.text.is_empty(),
                 active_listen,
                 wake_cue: wake_cue_now,
                 level,

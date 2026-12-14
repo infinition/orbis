@@ -62,6 +62,9 @@ pub struct BottomInfo<'a> {
     pub sleeping: bool,
     pub user_text: &'a str,
     pub text: &'a str,
+    /// True once the assistant reply exists for this turn, even while its
+    /// words are still hidden waiting for the matching speech.
+    pub reply_present: bool,
     pub active_listen: bool,
     pub wake_cue: bool,
     pub level: u8,
@@ -398,7 +401,7 @@ fn draw_bottom(c: &mut Canvas, info: &BottomInfo) {
     );
 
     let has_user = !info.user_text.is_empty();
-    let has_reply = !info.text.is_empty();
+    let has_reply = info.reply_present;
 
     if !has_user && !has_reply {
         if info.silent {
@@ -417,8 +420,13 @@ fn draw_bottom(c: &mut Canvas, info: &BottomInfo) {
             }
             return;
         }
-        let label = strings::status_label(info.state);
-        let label_col = state_color(info.state, info.active_listen);
+        let label_state = if info.sleeping {
+            OrbState::Idle
+        } else {
+            info.state
+        };
+        let label = strings::status_label(label_state);
+        let label_col = state_color(label_state, info.active_listen);
         c.draw_text_centered(label, 205, BOTTOM_Y + 16, 2, label_col);
 
         let caption = if info.wake_cue && info.state == OrbState::Listening && !info.sleeping {
