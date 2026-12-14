@@ -201,24 +201,45 @@ async fn main(_spawner: Spawner) {
 
     let mut wifi_up = false;
     if net::wifi::has_credentials() {
-        let _ = wifi_controller.set_config(&net::wifi::mode_config());
-        if wifi_controller.start().is_ok() {
+        println!("[WIFI] connecting to \"{}\"...", net::wifi::ssid());
+        if let Err(e) = wifi_controller.set_config(&net::wifi::mode_config()) {
+            println!("[WIFI] set_config failed: {:?}", e);
+        } else if let Err(e) = wifi_controller.start() {
+            println!("[WIFI] start failed: {:?}", e);
+        } else {
+            // Scan once to confirm the target SSID and its auth method.
             match with_timeout(
-                Duration::from_secs(10),
-                wifi_controller.connect_async(),
+                Duration::from_secs(8),
+                wifi_controller.scan_with_config_async(esp_radio::wifi::ScanConfig::default()),
             )
             .await
             {
+                Ok(Ok(aps)) => {
+                    println!("[WIFI] scan: {} networks", aps.len());
+                    for ap in aps.iter().take(12) {
+                        println!(
+                            "[WIFI]   \"{}\" ch={} rssi={} auth={:?}",
+                            ap.ssid, ap.channel, ap.signal_strength, ap.auth_method
+                        );
+                    }
+                }
+                Ok(Err(e)) => println!("[WIFI] scan failed: {:?}", e),
+                Err(_) => println!("[WIFI] scan timed out"),
+            }
+
+            match with_timeout(Duration::from_secs(15), wifi_controller.connect_async()).await {
                 Ok(Ok(())) => {
-                    for _ in 0..50 {
+                    for _ in 0..100 {
                         if stack.config_v4().is_some() {
                             break;
                         }
                         Timer::after(Duration::from_millis(100)).await;
                     }
                     wifi_up = stack.config_v4().is_some();
+                    println!("[WIFI] link ok, dhcp={}", wifi_up);
                 }
-                _ => {}
+                Ok(Err(e)) => println!("[WIFI] connect failed: {:?}", e),
+                Err(_) => println!("[WIFI] connect timed out"),
             }
         }
     }

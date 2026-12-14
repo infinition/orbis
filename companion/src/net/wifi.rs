@@ -24,7 +24,7 @@ pub fn mode_config() -> ModeConfig {
         .with_auth_method(if pass.is_empty() {
             AuthMethod::None
         } else {
-            AuthMethod::WpaWpa2Personal
+            AuthMethod::Wpa2Personal
         });
     ModeConfig::Client(client)
 }
