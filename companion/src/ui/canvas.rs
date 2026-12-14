@@ -71,6 +71,22 @@ impl<'a> Canvas<'a> {
         }
     }
 
+    /// Fill the horizontal span `[x0, x1)` on a single screen row.
+    pub fn hspan(&mut self, x0: i32, x1: i32, y: i32, color: u16) {
+        let ly = self.ly(y);
+        if ly < 0 || ly >= self.h {
+            return;
+        }
+        let a = x0.max(0);
+        let b = x1.min(self.w);
+        if b <= a {
+            return;
+        }
+        let wire = color.swap_bytes();
+        let row = (ly * self.w) as usize;
+        self.buf[row + a as usize..row + b as usize].fill(wire);
+    }
+
     pub fn fill_rect(&mut self, x: i32, y: i32, w: i32, h: i32, color: u16) {
         let wire = color.swap_bytes();
         let x0 = x.max(0);

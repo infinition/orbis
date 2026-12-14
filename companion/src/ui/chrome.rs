@@ -14,7 +14,7 @@ pub const SCREEN_W: usize = 410;
 pub const SCREEN_H: usize = 502;
 pub const HEADER_H: i32 = 66;
 pub const BOTTOM_Y: i32 = 362;
-pub const BOTTOM_H: i32 = 124;
+pub const BOTTOM_H: i32 = 137;
 
 const C_BG: u16 = rgb(0x00, 0x00, 0x00);
 const C_PANEL: u16 = rgb(0x0e, 0x0f, 0x10);
@@ -311,8 +311,8 @@ fn draw_thinking_dots(c: &mut Canvas, cx: i32, cy: i32, t: u32) {
     }
 }
 
-const TXT_X: i32 = 46;
-const TXT_W: i32 = 316;
+const TXT_X: i32 = 25;
+const TXT_W: i32 = 360;
 const TXT_ADV: i32 = 26;
 
 fn draw_tail_lines(c: &mut Canvas, body: &str, y: i32, max_lines: usize, color: u16) -> i32 {
@@ -329,29 +329,73 @@ fn draw_tail_lines(c: &mut Canvas, body: &str, y: i32, max_lines: usize, color: 
     yy
 }
 
+/// Fill a bottom-anchored panel whose lower corners follow the 111 px glass
+/// rounding with a 3 px margin. Top corners use a small radius.
+fn draw_panel_shape(
+    c: &mut Canvas,
+    x0: i32,
+    x1: i32,
+    y0: i32,
+    y1: i32,
+    r_top: f32,
+    r_bot: f32,
+    color: u16,
+) {
+    let top_cy = y0 as f32 + r_top;
+    let bot_cy = y1 as f32 - r_bot;
+    for y in y0..y1 {
+        let yc = y as f32 + 0.5;
+        let (mut left, mut right) = (x0 as f32, x1 as f32);
+        if yc < top_cy {
+            let d = top_cy - yc;
+            let off = libm::sqrtf((r_top * r_top - d * d).max(0.0));
+            left = x0 as f32 + r_top - off;
+            right = x1 as f32 - r_top + off;
+        } else if yc > bot_cy {
+            let d = yc - bot_cy;
+            let off = libm::sqrtf((r_bot * r_bot - d * d).max(0.0));
+            left = x0 as f32 + r_bot - off;
+            right = x1 as f32 - r_bot + off;
+        }
+        let xa = libm::ceilf(left - 0.5) as i32;
+        let xb = libm::ceilf(right - 0.5) as i32;
+        c.hspan(xa, xb, y, color);
+    }
+}
+
 fn draw_indicator(c: &mut Canvas, info: &BottomInfo) {
     if info.followup_ms > 0 {
-        let x = 48;
-        let w = 314;
-        let by = BOTTOM_Y + 110;
-        c.fill_round_rect(x, by, w, 5, 2, C_LINE);
+        let x = 56;
+        let w = 298;
+        let by = BOTTOM_Y + 115;
+        c.fill_round_rect(x, by, w, 6, 3, C_LINE);
         let frac = (info.followup_ms.min(8000) as i32) * w / 8000;
-        if frac > 2 {
-            c.fill_round_rect(x, by, frac, 5, 2, C_ACCENT);
+        if frac > 3 {
+            c.fill_round_rect(x, by, frac, 6, 3, C_ACCENT);
         }
     } else if info.state == OrbState::Listening && info.active_listen && !info.sleeping {
-        draw_equalizer(c, 205, BOTTOM_Y + 118, info.mic_level, info.t, C_LISTEN);
+        draw_equalizer(c, 205, BOTTOM_Y + 130, info.mic_level, info.t, C_LISTEN);
     } else if info.state == OrbState::Speaking && !info.sleeping {
-        draw_equalizer(c, 205, BOTTOM_Y + 118, info.level, info.t, C_ORANGE);
+        draw_equalizer(c, 205, BOTTOM_Y + 130, info.level, info.t, C_ORANGE);
     } else if info.state == OrbState::Thinking {
-        draw_thinking_dots(c, 205, BOTTOM_Y + 114, info.t);
+        draw_thinking_dots(c, 205, BOTTOM_Y + 120, info.t);
     }
 }
 
 fn draw_bottom(c: &mut Canvas, info: &BottomInfo) {
     c.clear(C_BG);
-    // Inset from the rounded display corners.
-    c.round_rect(28, BOTTOM_Y, 354, BOTTOM_H, 16, C_PANEL, C_LINE, 1);
+    // Panel edge follows the glass rounding, 3 px inside the bezel opening.
+    draw_panel_shape(c, 3, 407, BOTTOM_Y, BOTTOM_Y + BOTTOM_H, 20.0, 108.0, C_LINE);
+    draw_panel_shape(
+        c,
+        4,
+        406,
+        BOTTOM_Y + 1,
+        BOTTOM_Y + BOTTOM_H - 1,
+        19.0,
+        107.0,
+        C_PANEL,
+    );
 
     let has_user = !info.user_text.is_empty();
     let has_reply = !info.text.is_empty();
@@ -360,7 +404,7 @@ fn draw_bottom(c: &mut Canvas, info: &BottomInfo) {
         if info.silent {
             let body = strings::text_placeholder();
             let mut lines: [Line; 8] = [Line::default(); 8];
-            let n = wrap_tail(body, 322, 2, &mut lines);
+            let n = wrap_tail(body, TXT_W, 2, &mut lines);
             let shown = n.min(4);
             let lh = line_height(2);
             let total = shown as i32 * lh;
@@ -368,14 +412,14 @@ fn draw_bottom(c: &mut Canvas, info: &BottomInfo) {
             for i in (n - shown)..n {
                 let line = lines[i];
                 let text = &body[line.start..line.end];
-                c.draw_text(text, 44, y, 2, C_MUTED);
+                c.draw_text(text, TXT_X, y, 2, C_MUTED);
                 y += lh;
             }
             return;
         }
         let label = strings::status_label(info.state);
         let label_col = state_color(info.state, info.active_listen);
-        c.draw_text_centered(label, 205, BOTTOM_Y + 10, 2, label_col);
+        c.draw_text_centered(label, 205, BOTTOM_Y + 16, 2, label_col);
 
         let caption = if info.wake_cue && info.state == OrbState::Listening && !info.sleeping {
             strings::wake_cue()
@@ -383,8 +427,8 @@ fn draw_bottom(c: &mut Canvas, info: &BottomInfo) {
             strings::caption(info.state, info.sleeping)
         };
         let mut lines: [Line; 8] = [Line::default(); 8];
-        let n = wrap_tail(caption, 320, 2, &mut lines).min(2);
-        let mut y = BOTTOM_Y + 42;
+        let n = wrap_tail(caption, TXT_W, 2, &mut lines).min(2);
+        let mut y = BOTTOM_Y + 50;
         for i in 0..n {
             let line = lines[i];
             let text = &caption[line.start..line.end];
@@ -397,20 +441,20 @@ fn draw_bottom(c: &mut Canvas, info: &BottomInfo) {
 
     // Transcript layout: the user's live words and the assistant reply stay
     // visible together, whatever the voice state or speaker mode.
-    let mut y = BOTTOM_Y + 2;
+    let mut y = BOTTOM_Y + 4;
     if has_reply {
         if has_user {
             c.draw_text(strings::user_label(), TXT_X, y, 1, C_LISTEN);
-            y += 10;
+            y += 11;
             draw_tail_lines(c, info.user_text, y, 1, C_TEXT_SOFT);
-            y += 25;
+            y += 27;
         }
         c.draw_text(strings::assistant_label(), TXT_X, y, 1, C_ORANGE);
-        y += 10;
+        y += 11;
         draw_tail_lines(c, info.text, y, 2, C_TEXT);
     } else {
         c.draw_text(strings::user_label(), TXT_X, y, 1, C_LISTEN);
-        y += 10;
+        y += 11;
         draw_tail_lines(c, info.user_text, y, 3, C_TEXT);
     }
     draw_indicator(c, info);
@@ -460,7 +504,7 @@ pub fn render_bottom_to_display(display: &mut Co5300Display, buf: &mut [u16], in
 
 /// Redraw only the bottom indicator strip while the panel content is steady.
 pub fn render_bottom_strip_to_display(display: &mut Co5300Display, buf: &mut [u16], info: &BottomInfo) {
-    const STRIP_Y: i32 = BOTTOM_Y + 88;
+    const STRIP_Y: i32 = BOTTOM_Y + 108;
     let h = BOTTOM_Y + BOTTOM_H - STRIP_Y;
     let n = SCREEN_W * h as usize;
     let mut c = Canvas::new(&mut buf[..n], SCREEN_W as i32, h, STRIP_Y);

@@ -1374,7 +1374,7 @@ fn draw_eye_pill(
     eye_cx: f32,
     color: u16,
 ) {
-    let (bx0, by0, bx1, by1) = (78.5, 61.0, 97.5, 91.0);
+    let (bx0, by0, bx1, by1) = (eye_cx - 9.5, 61.0, eye_cx + 9.5, 91.0);
     let Some((ix0, ix1, iy0, iy1)) = shape_bbox(fwd, bx0, by0, bx1, by1, band) else {
         return;
     };

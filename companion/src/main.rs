@@ -27,6 +27,7 @@ use embassy_executor::Spawner;
 use embassy_time::{Duration, Instant, Timer};
 
 use esp_hal::delay::Delay;
+use esp_hal::rtc_cntl::{reset_reason, Rtc, RwdtStage};
 use esp_hal::dma::{DmaRxBuf, DmaTxBuf};
 use esp_hal::dma_buffers;
 use esp_hal::gpio::{Input, InputConfig, Level, NoPin, Output, OutputConfig, Pull};
@@ -358,6 +359,12 @@ async fn main(_spawner: Spawner) {
         esp_hal::Config::default().with_cpu_clock(esp_hal::clock::CpuClock::_240MHz),
     );
 
+    println!(
+        "[BOOT] reset={:?}",
+        reset_reason(esp_hal::system::Cpu::ProCpu)
+    );
+    let mut rtc = Rtc::new(peripherals.LPWR);
+
     esp_alloc::psram_allocator!(peripherals.PSRAM, esp_hal::psram);
 
     let timg0 = TimerGroup::new(peripherals.TIMG0);
@@ -588,8 +595,36 @@ async fn main(_spawner: Spawner) {
     let boot_button = Input::new(peripherals.GPIO0, InputConfig::default().with_pull(Pull::Up));
     let mut boot_prev = true;
 
+    rtc.rwdt.enable();
+    rtc.rwdt.set_timeout(
+        RwdtStage::Stage0,
+        esp_hal::time::Duration::from_millis(8000),
+    );
+    let mut next_heartbeat = Instant::now() + Duration::from_secs(5);
+
     loop {
+        rtc.rwdt.feed();
         let now = Instant::now();
+
+        if now >= next_heartbeat {
+            next_heartbeat = now + Duration::from_secs(5);
+            let free_int = esp_alloc::HEAP
+                .free_caps(esp_alloc::MemoryCapability::Internal.into());
+            let free_ext = esp_alloc::HEAP
+                .free_caps(esp_alloc::MemoryCapability::External.into());
+            println!(
+                "[HB] up={} state={:?} srv={} int={} ext={} tx={} pb={}/{} mic={}",
+                now.as_millis() / 1000,
+                state,
+                server_ready,
+                free_int,
+                free_ext,
+                tx_fifo.len(),
+                playback_pos,
+                playback_in.len(),
+                mic_pending.len()
+            );
+        }
 
         // Keep WiFi association alive: retry connect when the link drops and
         // enable the network only once DHCP assigned an address.
@@ -640,9 +675,13 @@ async fn main(_spawner: Spawner) {
             ));
             // connect() can block for seconds (TCP + handshake). Keep the TX
             // DMA fed meanwhile, otherwise the ring drains and the DAC stalls.
+            let connect_started = Instant::now();
             let connect_result = {
                 let mut connect = core::pin::pin!(client.connect(host, port));
                 loop {
+                    if Instant::now() - connect_started >= Duration::from_secs(4) {
+                        break Err(());
+                    }
                     match embassy_futures::select::select(
                         connect.as_mut(),
                         Timer::after(Duration::from_millis(10)),
@@ -651,6 +690,7 @@ async fn main(_spawner: Spawner) {
                     {
                         embassy_futures::select::Either::First(r) => break r,
                         embassy_futures::select::Either::Second(_) => {
+                            rtc.rwdt.feed();
                             let _ = audio.capture_mono(&mut mic_scratch);
                             let half = [0i16; TICK_SAMPLES / 2];
                             let _ = audio.playback_mono(&half);
@@ -660,6 +700,7 @@ async fn main(_spawner: Spawner) {
             };
             match connect_result {
                 Ok(()) => {
+                    println!("[WS] connected");
                     ws = Some(client);
                     ws_connected = false;
                     server_ready = false;
@@ -670,6 +711,7 @@ async fn main(_spawner: Spawner) {
                     bottom_dirty = true;
                 }
                 Err(_) => {
+                    println!("[WS] connect failed");
                     next_reconnect = now + Duration::from_secs(3);
                 }
             }
@@ -706,6 +748,11 @@ async fn main(_spawner: Spawner) {
                             force_render = true;
                             bottom_dirty = true;
                         } else {
+                            if let Some(ty) = orbis::json_str(text, "type") {
+                                if ty != "partial" && ty != "assistant_delta" {
+                                    println!("[MSG] {}", ty);
+                                }
+                            }
                             handle_text(
                                 text,
                                 &mut state,
@@ -721,6 +768,7 @@ async fn main(_spawner: Spawner) {
                     Frame::Binary(b) => {
                         if !ui_fx.silent && b.len() >= 5 && b[0] == 2 {
                             let samples = (b.len() - 5) / 2;
+                            println!("[AUD] {} samples", samples);
                             playback_in.reserve(samples);
                             for i in 0..samples {
                                 let lo = b[5 + 2 * i] as u16;
@@ -742,6 +790,7 @@ async fn main(_spawner: Spawner) {
         }
 
         if closed_detected {
+            println!("[WS] closed");
             ws = None;
             ws_connected = false;
             server_ready = false;
