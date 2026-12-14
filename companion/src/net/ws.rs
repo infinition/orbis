@@ -56,7 +56,9 @@ impl<'d> WsClient<'d> {
         if self.socket.connect((ip, port)).await.is_err() {
             return Err(());
         }
-        self.socket.set_timeout(Some(Duration::from_secs(10)));
+        // No idle timeout: long replies can play for more than 10 s without
+        // any server message, and the server pings keep the link alive.
+        self.socket.set_timeout(None);
         self.closed = false;
         self.handshake(host, port).await
     }

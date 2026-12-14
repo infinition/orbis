@@ -58,6 +58,9 @@ use embassy_net::{Config as NetConfig, StackResources};
 // Audio tick period: 20 ms, 320 mono samples at 16 kHz.
 const TICK_MS: u64 = 20;
 const TICK_SAMPLES: usize = 320;
+// Time given to the ES8311 and the speaker amp to power up before the first
+// sample of a reply is released, so the first word is not clipped.
+const PA_WARMUP_MS: u64 = 120;
 
 // UI timings.
 const SLEEP_AFTER_MS: u64 = 30_000;
@@ -706,6 +709,7 @@ async fn main(_spawner: Spawner) {
     let mut level: u8 = 0;
     let mut mic_level: u8 = 0;
     let mut pa_active = false;
+    let mut pa_warmup_until: Option<Instant> = None;
     let mut last_audio_output: Option<Instant> = None;
     // Stream positions used to keep the amp on until the audio queued in
     // tx_fifo and the DMA ring has really been sent to the speaker.
@@ -1008,11 +1012,22 @@ async fn main(_spawner: Spawner) {
                 mic_level = (mic_level as u16 * 3 / 4) as u8;
             }
 
+            // Power the amp and the codec up ahead of the first sample so
+            // they settle while silence is still playing.
+            let has_audio = playback_pos < playback_in.len();
+            if has_audio && !pa_active && pa_warmup_until.is_none() {
+                let _ = audio_codec.unmute();
+                pa_en.set_high();
+                pa_active = true;
+                pa_warmup_until = Some(now + Duration::from_millis(PA_WARMUP_MS));
+            }
+            let warming = pa_warmup_until.map_or(false, |until| now < until);
+
             // Playback: resample 24 kHz server audio to 16 kHz, exactly one
             // 20 ms tick worth of samples per tick so nothing is dropped.
             let mut out = [0i16; TICK_SAMPLES];
             let mut produced_audio = 0usize;
-            if playback_pos < playback_in.len() {
+            if has_audio && !warming {
                 let (consumed, produced) =
                     resampler.feed(&playback_in[playback_pos..], &mut out);
                 if consumed > 0 {
@@ -1074,15 +1089,11 @@ async fn main(_spawner: Spawner) {
                 || produced_audio > 0
                 || last_audio_output
                     .map_or(false, |t| (now - t) < Duration::from_millis(400));
-            if pa_should != pa_active {
-                pa_active = pa_should;
-                if pa_should {
-                    let _ = audio_codec.unmute();
-                    pa_en.set_high();
-                } else {
-                    pa_en.set_low();
-                    let _ = audio_codec.shutdown();
-                }
+            if !pa_should && pa_active {
+                pa_active = false;
+                pa_warmup_until = None;
+                pa_en.set_low();
+                let _ = audio_codec.shutdown();
             }
 
             // Client-bound work: mic frames and follow-up signal.
@@ -1258,6 +1269,7 @@ async fn main(_spawner: Spawner) {
                                         last_audio_output = None;
                                         if pa_active {
                                             pa_active = false;
+                                            pa_warmup_until = None;
                                             pa_en.set_low();
                                             let _ = audio_codec.shutdown();
                                         }
@@ -1291,6 +1303,7 @@ async fn main(_spawner: Spawner) {
                                     last_audio_output = None;
                                     if pa_active {
                                         pa_active = false;
+                                        pa_warmup_until = None;
                                         pa_en.set_low();
                                         let _ = audio_codec.shutdown();
                                     }
