@@ -479,16 +479,10 @@ fn tap_command(state: OrbState, ui_state: OrbState, session: &mut Session) -> Op
     if ui_state == OrbState::Speaking
         || ui_state == OrbState::Listening
         || state == OrbState::Thinking
+        || session.wake_mode
     {
         session.mic_active = true;
         Some("{\"type\":\"interrupt\",\"listen\":true}")
-    } else if session.wake_mode {
-        if !session.mic_active {
-            session.mic_active = true;
-            Some("{\"type\":\"start\"}")
-        } else {
-            Some("{\"type\":\"interrupt\",\"listen\":true}")
-        }
     } else if session.mic_active {
         session.mic_active = false;
         Some("{\"type\":\"stop\"}")
@@ -693,6 +687,7 @@ async fn main(_spawner: Spawner) {
 
     let mut ws: Option<WsClient<'static>> = None;
     let mut ws_connected = false;
+    let mut pending_wake_tap = false;
     let mut server_ready = false;
     let mut next_reconnect = Instant::now();
     let mut next_wifi_check = Instant::now();
@@ -895,9 +890,20 @@ async fn main(_spawner: Spawner) {
                             server_ready = true;
                             state = OrbState::Idle;
                             ui_fx.last_activity = now;
-                            if session.wake_mode && !session.mic_active {
+                            if session.wake_mode {
                                 session.mic_active = true;
                                 client.queue_text("{\"type\":\"start\"}");
+                                if pending_wake_tap {
+                                    pending_wake_tap = false;
+                                    client.queue_text(
+                                        "{\"type\":\"interrupt\",\"listen\":true}",
+                                    );
+                                    ui_fx.open_listen_window(now, LISTEN_WINDOW_MS);
+                                    ui_fx.wake_cue_until = Some(
+                                        now + Duration::from_millis(WAKE_CUE_MS),
+                                    );
+                                    ui_fx.react(OrbReaction::Surprised, now);
+                                }
                             }
                             force_render = true;
                             bottom_dirty = true;
@@ -1195,7 +1201,14 @@ async fn main(_spawner: Spawner) {
                             ui_fx.abandon_speech();
                         }
                         if let Some(client) = ws.as_mut() {
-                            client.queue_text(cmd);
+                            if session.wake_mode && !server_ready {
+                                pending_wake_tap = true;
+                            } else if session.wake_mode && server_ready {
+                                client.queue_text("{\"type\":\"start\"}");
+                                client.queue_text(cmd);
+                            } else {
+                                client.queue_text(cmd);
+                            }
                         }
                         ui_fx.react(OrbReaction::Surprised, now);
                         ui_fx.wake_cue_until = Some(now + Duration::from_millis(WAKE_CUE_MS));
@@ -1313,13 +1326,14 @@ async fn main(_spawner: Spawner) {
                                     ui_fx.note_activity(now);
                                     ui_fx.reset_transcript();
                                     session.mic_active = true;
-                                    let cmd = if server_ready {
-                                        "{\"type\":\"interrupt\",\"listen\":true}"
-                                    } else {
-                                        "{\"type\":\"start\"}"
-                                    };
                                     if let Some(client) = ws.as_mut() {
-                                        client.queue_text(cmd);
+                                        if server_ready {
+                                            client.queue_text("{\"type\":\"start\"}");
+                                            client
+                                                .queue_text("{\"type\":\"interrupt\",\"listen\":true}");
+                                        } else {
+                                            pending_wake_tap = true;
+                                        }
                                     }
                                     ui_fx.react(OrbReaction::Surprised, now);
                                     ui_fx.wake_cue_until =
