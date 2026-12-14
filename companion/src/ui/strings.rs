@@ -69,3 +69,18 @@ pub fn text_placeholder() -> &'static str {
         Lang::En => "Replies appear here as text.",
     }
 }
+
+pub fn user_label() -> &'static str {
+    match lang() {
+        Lang::Fr => "Vous",
+        Lang::En => "You",
+    }
+}
+
+pub fn assistant_label() -> &'static str {
+    "Orbis"
+}
+
+pub fn battery_unknown() -> &'static str {
+    "--%"
+}

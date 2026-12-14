@@ -142,6 +142,9 @@ impl<'d> WsClient<'d> {
     /// Flush pending frames with short, bounded waits. Returns once the
     /// socket refused more data or the queue is empty.
     pub async fn pump_tx(&mut self) {
+        if self.tx_off >= self.tx_pending.len() {
+            return;
+        }
         while self.tx_off < self.tx_pending.len() {
             let res = with_timeout(
                 Duration::from_millis(1),
@@ -173,19 +176,15 @@ impl<'d> WsClient<'d> {
             return Some(frame);
         }
         let mut tmp = [0u8; 2048];
-        for _ in 0..4 {
-            match with_timeout(Duration::from_millis(1), self.socket.read(&mut tmp)).await {
-                Ok(Ok(n)) if n > 0 => self.rx.extend_from_slice(&tmp[..n]),
-                Ok(Ok(_)) => {
-                    self.closed = true;
-                    break;
-                }
-                Ok(Err(_)) => {
-                    self.closed = true;
-                    break;
-                }
-                Err(_) => break,
+        match with_timeout(Duration::from_millis(1), self.socket.read(&mut tmp)).await {
+            Ok(Ok(n)) if n > 0 => self.rx.extend_from_slice(&tmp[..n]),
+            Ok(Ok(_)) => {
+                self.closed = true;
             }
+            Ok(Err(_)) => {
+                self.closed = true;
+            }
+            Err(_) => {}
         }
         self.try_parse()
     }

@@ -63,6 +63,7 @@ const SLEEP_AFTER_MS: u64 = 30_000;
 const FOLLOWUP_MS: u64 = 8_000;
 const WAKE_CUE_MS: u64 = 2_500;
 const MAX_TEXT_BYTES: usize = 1536;
+const LISTEN_WINDOW_MS: u64 = 8_000;
 
 /// On-screen feedback state that is not part of the network session.
 struct UiState {
@@ -73,8 +74,13 @@ struct UiState {
     reaction_start: Instant,
     wake_cue_until: Option<Instant>,
     followup_until: Option<Instant>,
+    listen_until: Option<Instant>,
     text: Vec<u8>,
     text_turn: u32,
+    text_rev: u32,
+    user_text: Vec<u8>,
+    user_turn: u32,
+    user_rev: u32,
     gaze_x: f32,
     gaze_y: f32,
     gaze_tx: f32,
@@ -92,8 +98,13 @@ impl UiState {
             reaction_start: Instant::now(),
             wake_cue_until: None,
             followup_until: None,
+            listen_until: None,
             text: Vec::with_capacity(MAX_TEXT_BYTES),
             text_turn: u32::MAX,
+            text_rev: 0,
+            user_text: Vec::with_capacity(MAX_TEXT_BYTES),
+            user_turn: u32::MAX,
+            user_rev: 0,
             gaze_x: 0.0,
             gaze_y: 0.0,
             gaze_tx: 0.0,
@@ -138,6 +149,22 @@ impl UiState {
                 self.followup_until = None;
             }
         }
+        if let Some(until) = self.listen_until {
+            if now >= until {
+                self.listen_until = None;
+            }
+        }
+    }
+
+    fn open_listen_window(&mut self, now: Instant, ms: u64) {
+        self.listen_until = Some(now + Duration::from_millis(ms));
+    }
+
+    fn active_listen(&self, now: Instant, state: OrbState) -> bool {
+        state == OrbState::Listening
+            && self
+                .listen_until
+                .map_or(false, |until| now < until)
     }
 
     fn append_text(&mut self, turn: u32, bytes: &[u8]) {
@@ -146,12 +173,42 @@ impl UiState {
             self.text.clear();
         }
         push_text_tail(&mut self.text, bytes);
+        self.text_rev = self.text_rev.wrapping_add(1);
     }
 
     fn set_text(&mut self, turn: u32, bytes: &[u8]) {
         self.text_turn = turn;
         self.text.clear();
         push_text_tail(&mut self.text, bytes);
+        self.text_rev = self.text_rev.wrapping_add(1);
+    }
+
+    fn set_user_text(&mut self, turn: u32, bytes: &[u8]) {
+        if self.user_turn != turn {
+            self.user_turn = turn;
+            self.user_text.clear();
+        }
+        self.user_text.clear();
+        push_text_tail(&mut self.user_text, bytes);
+        self.user_rev = self.user_rev.wrapping_add(1);
+    }
+
+    fn begin_turn(&mut self, turn: u32) {
+        self.user_turn = turn;
+        self.user_text.clear();
+        self.user_rev = self.user_rev.wrapping_add(1);
+        self.text_turn = turn;
+        self.text.clear();
+        self.text_rev = self.text_rev.wrapping_add(1);
+    }
+
+    fn reset_transcript(&mut self) {
+        self.user_turn = u32::MAX;
+        self.user_text.clear();
+        self.user_rev = self.user_rev.wrapping_add(1);
+        self.text_turn = u32::MAX;
+        self.text.clear();
+        self.text_rev = self.text_rev.wrapping_add(1);
     }
 
     fn followup_ms(&self, now: Instant) -> u32 {
@@ -203,6 +260,7 @@ fn handle_text(
             *state = next;
             if next != OrbState::Listening {
                 ui_fx.followup_until = None;
+                ui_fx.listen_until = None;
             }
             if next != OrbState::Idle && next != OrbState::Connecting {
                 ui_fx.sleeping = false;
@@ -212,10 +270,31 @@ fn handle_text(
         Some("wake") => {
             if let Some(id) = orbis::json_u32(t, "turn_id") {
                 session.turn_id = id;
+                ui_fx.begin_turn(id);
             }
             ui_fx.react(OrbReaction::Surprised, now);
             ui_fx.wake_cue_until = Some(now + Duration::from_millis(WAKE_CUE_MS));
             ui_fx.followup_until = None;
+            ui_fx.open_listen_window(now, LISTEN_WINDOW_MS);
+        }
+        Some("partial") => {
+            let turn = orbis::json_u32(t, "turn_id").unwrap_or(session.turn_id);
+            if let Some(bytes) = orbis::json_text(t, "text") {
+                if !bytes.is_empty() {
+                    ui_fx.open_listen_window(now, LISTEN_WINDOW_MS);
+                }
+                ui_fx.set_user_text(turn, &bytes);
+            }
+        }
+        Some("final") => {
+            let turn = orbis::json_u32(t, "turn_id").unwrap_or(session.turn_id);
+            session.turn_id = turn;
+            if let Some(bytes) = orbis::json_text(t, "text") {
+                if !bytes.is_empty() {
+                    ui_fx.open_listen_window(now, 1_500);
+                }
+                ui_fx.set_user_text(turn, &bytes);
+            }
         }
         Some("assistant_delta") => {
             let turn = orbis::json_u32(t, "turn_id").unwrap_or(session.turn_id);
@@ -283,8 +362,6 @@ async fn main(_spawner: Spawner) {
 
     let timg0 = TimerGroup::new(peripherals.TIMG0);
     esp_rtos::start(timg0.timer0);
-
-    println!("[BOOT] Orbis companion");
 
     let delay = Delay::new();
 
@@ -500,7 +577,9 @@ async fn main(_spawner: Spawner) {
     let mut last_bottom_state = OrbState::Connecting;
     let mut last_bottom_sleep = false;
     let mut last_bottom_silent = false;
-    let mut last_bottom_text_len = 0usize;
+    let mut last_bottom_text_rev = 0u32;
+    let mut last_bottom_user_rev = 0u32;
+    let mut last_bottom_active = false;
     let mut last_bottom_wake_cue = false;
 
     let mut band_buf = alloc::vec![0u16; ui::chrome::SCREEN_W * 48];
@@ -544,6 +623,7 @@ async fn main(_spawner: Spawner) {
                     ui_fx.sleeping = false;
                     ui_fx.wake_cue_until = None;
                     ui_fx.followup_until = None;
+                    ui_fx.listen_until = None;
                     force_render = true;
                     bottom_dirty = true;
                     next_reconnect = now + Duration::from_secs(1);
@@ -677,6 +757,7 @@ async fn main(_spawner: Spawner) {
             ui_fx.sleeping = false;
             ui_fx.wake_cue_until = None;
             ui_fx.followup_until = None;
+            ui_fx.listen_until = None;
             force_render = true;
             bottom_dirty = true;
             next_reconnect = Instant::now() + Duration::from_secs(1);
@@ -685,11 +766,15 @@ async fn main(_spawner: Spawner) {
         // Audio tick: runs whether or not the WebSocket is connected, so the
         // TX DMA keeps being fed and never reaches its drained state.
         if now >= next_audio {
-            next_audio += Duration::from_millis(TICK_MS);
+            let mut ticks = 0u32;
+            while now >= next_audio && ticks < 4 {
+                next_audio += Duration::from_millis(TICK_MS);
+                ticks += 1;
+            }
             if next_audio < now {
                 next_audio = now + Duration::from_millis(TICK_MS);
             }
-
+            for _ in 0..ticks {
             let tail = last_audio_output
                 .map_or(false, |t| (now - t) < Duration::from_millis(400));
             let playing = playback_pos < playback_in.len() || tail || pa_active;
@@ -797,9 +882,11 @@ async fn main(_spawner: Spawner) {
                         );
                         client.queue_text(&msg);
                         ui_fx.followup_until = Some(now + Duration::from_millis(FOLLOWUP_MS));
+                        ui_fx.open_listen_window(now, LISTEN_WINDOW_MS);
                         bottom_dirty = true;
                     }
                 }
+            }
             }
         }
 
@@ -833,6 +920,7 @@ async fn main(_spawner: Spawner) {
             bottom_dirty = true;
         }
         let sleeping_now = ui_fx.sleeping && ui_state == OrbState::Idle && ui_fx.reaction == OrbReaction::None;
+        let active_listen = ui_fx.active_listen(now, ui_state);
 
         // === Input ===
         let pressed = boot_button.is_low();
@@ -940,30 +1028,38 @@ async fn main(_spawner: Spawner) {
                                         }
                                     }
                                     bottom_dirty = true;
-                                } else if ui_state == OrbState::Listening
-                                    && session.mic_active
-                                    && !ui_playing
-                                {
-                                    // Petting the orb while it listens.
-                                    ui_fx.react(OrbReaction::Love, now);
-                                    force_render = true;
-                                } else if let Some(cmd) = tap_command(state, ui_state, &mut session) {
-                                    if cmd.starts_with("{\"type\":\"interrupt") {
-                                        playback_in.clear();
-                                        playback_pos = 0;
-                                        tx_fifo.clear();
-                                        resampler.reset();
-                                        level = 0;
-                                        last_audio_output = None;
-                                        pending_followup = false;
-                                        ui_fx.followup_until = None;
+                                } else {
+                                    // Tapping the orb acts like the wake word.
+                                    playback_in.clear();
+                                    playback_pos = 0;
+                                    tx_fifo.clear();
+                                    mic_pending.clear();
+                                    resampler.reset();
+                                    level = 0;
+                                    last_audio_output = None;
+                                    if pa_active {
+                                        pa_active = false;
+                                        pa_en.set_low();
+                                        let _ = audio_codec.shutdown();
                                     }
+                                    pending_followup = false;
+                                    ui_fx.followup_until = None;
+                                    ui_fx.sleeping = false;
+                                    ui_fx.note_activity(now);
+                                    ui_fx.reset_transcript();
+                                    session.mic_active = true;
+                                    let cmd = if server_ready {
+                                        "{\"type\":\"interrupt\",\"listen\":true}"
+                                    } else {
+                                        "{\"type\":\"start\"}"
+                                    };
                                     if let Some(client) = ws.as_mut() {
                                         client.queue_text(cmd);
                                     }
                                     ui_fx.react(OrbReaction::Surprised, now);
                                     ui_fx.wake_cue_until =
                                         Some(now + Duration::from_millis(WAKE_CUE_MS));
+                                    ui_fx.open_listen_window(now, LISTEN_WINDOW_MS);
                                     force_render = true;
                                     bottom_dirty = true;
                                 }
@@ -1007,6 +1103,7 @@ async fn main(_spawner: Spawner) {
                 reaction_ms: ui_fx.reaction_ms(now),
                 gaze_x: ui_fx.gaze_x.clamp(-100.0, 100.0) as i8,
                 gaze_y: ui_fx.gaze_y.clamp(-100.0, 100.0) as i8,
+                active_listen,
             };
             ui::orb::render_to_display(
                 &mut display,
@@ -1050,44 +1147,54 @@ async fn main(_spawner: Spawner) {
         if ui_state != last_bottom_state
             || sleeping_now != last_bottom_sleep
             || ui_fx.silent != last_bottom_silent
-            || ui_fx.text.len() != last_bottom_text_len
+            || ui_fx.text_rev != last_bottom_text_rev
+            || ui_fx.user_rev != last_bottom_user_rev
+            || active_listen != last_bottom_active
             || wake_cue_now != last_bottom_wake_cue
         {
             bottom_dirty = true;
             last_bottom_state = ui_state;
             last_bottom_sleep = sleeping_now;
             last_bottom_silent = ui_fx.silent;
-            last_bottom_text_len = ui_fx.text.len();
+            last_bottom_text_rev = ui_fx.text_rev;
+            last_bottom_user_rev = ui_fx.user_rev;
+            last_bottom_active = active_listen;
             last_bottom_wake_cue = wake_cue_now;
         }
-        let bottom_animated = matches!(
-            ui_state,
-            OrbState::Listening | OrbState::Thinking | OrbState::Speaking
-        ) || followup_ms > 0
-            || ui_fx.reaction != OrbReaction::None
-            || ui_fx.text.len() != last_bottom_text_len;
-        if bottom_dirty || (now >= next_bottom && bottom_animated) {
+        let bottom_animated = (ui_state == OrbState::Listening && active_listen)
+            || matches!(ui_state, OrbState::Thinking | OrbState::Speaking)
+            || followup_ms > 0
+            || ui_fx.reaction != OrbReaction::None;
+        if now >= next_bottom && (bottom_dirty || bottom_animated) {
+            let full = bottom_dirty;
             bottom_dirty = false;
-            next_bottom = now + Duration::from_millis(60);
+            next_bottom = now + Duration::from_millis(45);
             let text_str = core::str::from_utf8(&ui_fx.text).unwrap_or("");
+            let user_str = core::str::from_utf8(&ui_fx.user_text).unwrap_or("");
             let info = BottomInfo {
                 silent: ui_fx.silent,
                 state: ui_state,
                 sleeping: sleeping_now,
+                user_text: user_str,
                 text: text_str,
+                active_listen,
                 wake_cue: wake_cue_now,
                 level,
                 mic_level,
                 t: (now.as_millis() & 0xFFFF_FFFF) as u32,
                 followup_ms,
             };
-            chrome::render_bottom_to_display(&mut display, &mut band_buf, &info);
+            if full {
+                chrome::render_bottom_to_display(&mut display, &mut band_buf, &info);
+            } else {
+                chrome::render_bottom_strip_to_display(&mut display, &mut band_buf, &info);
+            }
         }
 
         if let Some(client) = ws.as_mut() {
             client.pump_tx().await;
         }
 
-        Timer::after(Duration::from_millis(2)).await;
+        Timer::after(Duration::from_millis(1)).await;
     }
 }

@@ -113,18 +113,38 @@ impl<'a> Canvas<'a> {
         dx * dx + dy * dy <= r * r
     }
 
+    fn round_span(x: i32, y: i32, w: i32, h: i32, r: i32, sy: i32) -> Option<(i32, i32)> {
+        if sy < y || sy >= y + h {
+            return None;
+        }
+        let r = r.min(w / 2).min(h / 2);
+        if r <= 0 {
+            return Some((x, x + w - 1));
+        }
+        let ext = if sy < y + r {
+            let dy = y + r - sy;
+            isqrt(((r * r - dy * dy).max(0)) as u32) as i32
+        } else if sy >= y + h - r {
+            let dy = sy - (y + h - r - 1);
+            isqrt(((r * r - dy * dy).max(0)) as u32) as i32
+        } else {
+            r
+        };
+        Some((x + r - ext, x + w - r - 1 + ext))
+    }
+
     pub fn fill_round_rect(&mut self, x: i32, y: i32, w: i32, h: i32, r: i32, color: u16) {
         let wire = color.swap_bytes();
-        let x0 = x.max(0);
-        let x1 = (x + w).min(self.w);
         let y0 = self.ly(y).max(0);
         let y1 = self.ly(y + h).min(self.h);
         for yy in y0..y1 {
             let sy = yy + self.oy;
-            for xx in x0..x1 {
-                if Self::in_round_rect(xx, sy, x, y, w, h, r) {
-                    let i = (yy * self.w + xx) as usize;
-                    self.buf[i] = wire;
+            if let Some((xa, xb)) = Self::round_span(x, y, w, h, r, sy) {
+                let a = xa.max(0);
+                let b = xb.min(self.w - 1);
+                if b >= a {
+                    let row = (yy * self.w) as usize;
+                    self.buf[row + a as usize..=row + b as usize].fill(wire);
                 }
             }
         }
@@ -144,8 +164,6 @@ impl<'a> Canvas<'a> {
     ) {
         let fill_wire = fill.swap_bytes();
         let border_wire = border.swap_bytes();
-        let x0 = x.max(0);
-        let x1 = (x + w).min(self.w);
         let y0 = self.ly(y).max(0);
         let y1 = self.ly(y + h).min(self.h);
         let iw = w - border_w * 2;
@@ -153,16 +171,25 @@ impl<'a> Canvas<'a> {
         let ir = (r - border_w).max(0);
         for yy in y0..y1 {
             let sy = yy + self.oy;
-            for xx in x0..x1 {
-                if !Self::in_round_rect(xx, sy, x, y, w, h, r) {
-                    continue;
+            if let Some((xa, xb)) = Self::round_span(x, y, w, h, r, sy) {
+                let a = xa.max(0);
+                let b = xb.min(self.w - 1);
+                if b >= a {
+                    let row = (yy * self.w) as usize;
+                    self.buf[row + a as usize..=row + b as usize].fill(border_wire);
                 }
-                let inner = border_w <= 0
-                    || (iw > 0
-                        && ih > 0
-                        && Self::in_round_rect(xx, sy, x + border_w, y + border_w, iw, ih, ir));
-                let i = (yy * self.w + xx) as usize;
-                self.buf[i] = if inner { fill_wire } else { border_wire };
+                if border_w > 0 && iw > 0 && ih > 0 {
+                    if let Some((ia, ib)) =
+                        Self::round_span(x + border_w, y + border_w, iw, ih, ir, sy)
+                    {
+                        let a2 = ia.max(0);
+                        let b2 = ib.min(self.w - 1);
+                        if b2 >= a2 {
+                            let row = (yy * self.w) as usize;
+                            self.buf[row + a2 as usize..=row + b2 as usize].fill(fill_wire);
+                        }
+                    }
+                }
             }
         }
     }
@@ -331,16 +358,25 @@ impl<'a> Canvas<'a> {
         }
         let gx = x + g.xoff as i32 * scale;
         let gy = y + g.yoff as i32 * scale;
+        let w = g.w as i32;
         for (row, bits) in g.rows.iter().enumerate() {
-            for col in 0..g.w as i32 {
-                if *bits & (1 << (g.w as i32 - 1 - col)) != 0 {
+            let mask = *bits as u32;
+            let mut col = 0;
+            while col < w {
+                if mask & (1 << (w - 1 - col)) != 0 {
+                    let start = col;
+                    while col < w && mask & (1 << (w - 1 - col)) != 0 {
+                        col += 1;
+                    }
                     self.fill_rect(
-                        gx + col * scale,
+                        gx + start * scale,
                         gy + row as i32 * scale,
-                        scale,
+                        (col - start) * scale,
                         scale,
                         color,
                     );
+                } else {
+                    col += 1;
                 }
             }
         }
