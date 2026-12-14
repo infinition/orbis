@@ -1,6 +1,10 @@
 // Hand-rolled WebSocket client (RFC 6455) over an embassy-net TcpSocket.
 // Kept dependency-free so it stays no_std friendly. Client-to-server frames
 // are masked as required; server frames arrive unmasked.
+//
+// Sending is buffered: queue_*() frames are appended to a pending byte buffer
+// and pump_tx() flushes as much as the socket accepts within a short timeout,
+// so callers on the audio path never block on the network.
 
 use alloc::vec::Vec;
 
@@ -19,7 +23,8 @@ pub enum Frame {
 pub struct WsClient<'d> {
     socket: TcpSocket<'d>,
     rx: Vec<u8>,
-    tx: Vec<u8>,
+    tx_pending: Vec<u8>,
+    tx_off: usize,
     mask_seed: u32,
     closed: bool,
 }
@@ -29,7 +34,8 @@ impl<'d> WsClient<'d> {
         Self {
             socket,
             rx: Vec::with_capacity(4096),
-            tx: Vec::with_capacity(2048),
+            tx_pending: Vec::with_capacity(2048),
+            tx_off: 0,
             mask_seed: 0x1234_5678,
             closed: false,
         }
@@ -37,6 +43,11 @@ impl<'d> WsClient<'d> {
 
     pub fn is_closed(&self) -> bool {
         self.closed
+    }
+
+    /// Bytes accepted by queue_*() that have not reached the socket yet.
+    pub fn tx_backlog(&self) -> usize {
+        self.tx_pending.len().saturating_sub(self.tx_off)
     }
 
     /// Connect and complete the HTTP upgrade. `host` must be an IPv4 literal.
@@ -92,65 +103,89 @@ impl<'d> WsClient<'d> {
         }
     }
 
-    pub async fn send_text(&mut self, text: &str) -> bool {
-        self.send_frame(0x1, text.as_bytes()).await
+    pub fn queue_text(&mut self, text: &str) -> bool {
+        self.queue_frame(0x1, text.as_bytes())
     }
 
-    pub async fn send_binary(&mut self, data: &[u8]) -> bool {
-        self.send_frame(0x2, data).await
+    pub fn queue_binary(&mut self, data: &[u8]) -> bool {
+        self.queue_frame(0x2, data)
     }
 
-    pub async fn send_pong(&mut self, payload: &[u8]) -> bool {
-        self.send_frame(0xA, payload).await
+    pub fn queue_pong(&mut self, payload: &[u8]) -> bool {
+        self.queue_frame(0xA, payload)
     }
 
-    async fn send_frame(&mut self, opcode: u8, payload: &[u8]) -> bool {
+    fn queue_frame(&mut self, opcode: u8, payload: &[u8]) -> bool {
         let key = self.mask_seed.to_be_bytes();
         self.mask_seed = self.mask_seed.wrapping_add(1);
 
-        self.tx.clear();
-        self.tx.push(0x80 | opcode);
+        self.tx_pending.push(0x80 | opcode);
         let len = payload.len();
         if len < 126 {
-            self.tx.push(0x80 | len as u8);
+            self.tx_pending.push(0x80 | len as u8);
         } else if len < 65536 {
-            self.tx.push(0x80 | 126);
-            self.tx.push((len >> 8) as u8);
-            self.tx.push(len as u8);
+            self.tx_pending.push(0x80 | 126);
+            self.tx_pending.push((len >> 8) as u8);
+            self.tx_pending.push(len as u8);
         } else {
-            self.tx.push(0x80 | 127);
-            self.tx.extend_from_slice(&(len as u64).to_be_bytes());
+            self.tx_pending.push(0x80 | 127);
+            self.tx_pending
+                .extend_from_slice(&(len as u64).to_be_bytes());
         }
-        self.tx.extend_from_slice(&key);
+        self.tx_pending.extend_from_slice(&key);
         for (i, &b) in payload.iter().enumerate() {
-            self.tx.push(b ^ key[i & 3]);
+            self.tx_pending.push(b ^ key[i & 3]);
         }
-
-        let data = &self.tx;
-        let mut off = 0usize;
-        while off < data.len() {
-            match self.socket.write(&data[off..]).await {
-                Ok(0) => return false,
-                Ok(n) => off += n,
-                Err(_) => return false,
-            }
-        }
-        self.socket.flush().await.is_ok()
+        true
     }
 
-    /// Non-blocking poll: read whatever arrived and return one parsed frame.
-    pub async fn poll(&mut self) -> Option<Frame> {
-        let mut tmp = [0u8; 1024];
-        match with_timeout(Duration::from_millis(0), self.socket.read(&mut tmp)).await {
-            Ok(Ok(n)) => {
-                if n > 0 {
-                    self.rx.extend_from_slice(&tmp[..n]);
-                } else {
+    /// Flush pending frames with short, bounded waits. Returns once the
+    /// socket refused more data or the queue is empty.
+    pub async fn pump_tx(&mut self) {
+        while self.tx_off < self.tx_pending.len() {
+            let res = with_timeout(
+                Duration::from_millis(1),
+                self.socket.write(&self.tx_pending[self.tx_off..]),
+            )
+            .await;
+            match res {
+                Ok(Ok(0)) => {
                     self.closed = true;
+                    return;
                 }
+                Ok(Ok(n)) => self.tx_off += n,
+                Ok(Err(_)) => {
+                    self.closed = true;
+                    return;
+                }
+                Err(_) => return,
             }
-            Ok(Err(_)) => self.closed = true,
-            Err(_) => {}
+        }
+        self.tx_pending.clear();
+        self.tx_off = 0;
+        let _ = with_timeout(Duration::from_millis(1), self.socket.flush()).await;
+    }
+
+    /// Non-blocking poll: drain pending socket data and return one parsed
+    /// frame. Large server messages arrive over several reads.
+    pub async fn poll(&mut self) -> Option<Frame> {
+        if let Some(frame) = self.try_parse() {
+            return Some(frame);
+        }
+        let mut tmp = [0u8; 2048];
+        for _ in 0..4 {
+            match with_timeout(Duration::from_millis(1), self.socket.read(&mut tmp)).await {
+                Ok(Ok(n)) if n > 0 => self.rx.extend_from_slice(&tmp[..n]),
+                Ok(Ok(_)) => {
+                    self.closed = true;
+                    break;
+                }
+                Ok(Err(_)) => {
+                    self.closed = true;
+                    break;
+                }
+                Err(_) => break,
+            }
         }
         self.try_parse()
     }

@@ -6,8 +6,8 @@ use embedded_hal::i2c::I2c;
 const ES8311_ADDR: u8 = 0x18;
 
 // Output volume as a raw register value. The datasheet encodes volume as
-// (percent * 256 / 100) - 1, so 85% = 217 = 0xD9.
-const DEFAULT_VOLUME: u8 = 0xD9;
+// (percent * 256 / 100) - 1, so 70% = 178 = 0xB2; 0xB0 is about 69%.
+const DEFAULT_VOLUME: u8 = 0xB0;
 
 pub struct Es8311<I> {
     i2c: I,
@@ -39,9 +39,8 @@ impl<I: I2c> Es8311<I> {
         // Enable all clocks, MCLK from pin.
         self.write_reg(0x01, 0x3F)?;
 
-        // Reg 0x02: pre_div = 2, pre_multi = 0 (1x).
-        let mut reg02 = self.read_reg(0x02).unwrap_or(0) & 0x07;
-        reg02 |= (2 - 1) << 5;
+        // Reg 0x02: pre_div = 1, pre_multi = 0 (1x) for MCLK = 4.096 MHz.
+        let reg02 = self.read_reg(0x02).unwrap_or(0) & 0x07;
         self.write_reg(0x02, reg02)?;
 
         // Reg 0x03: fs_mode = 0, adc_osr = 0x10.

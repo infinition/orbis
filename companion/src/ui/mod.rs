@@ -3,10 +3,12 @@
 
 pub mod orb;
 
-use crate::drivers::framebuffer::Framebuffer;
 use crate::ui::orb::OrbState;
 
-const BAR_Y: usize = 398;
+pub const STATUS_Y: u16 = 397;
+pub const STATUS_W: usize = 410;
+pub const STATUS_H: usize = 7;
+
 const BAR_H: usize = 5;
 const BAR_W: usize = 120;
 
@@ -21,11 +23,14 @@ fn state_color(state: OrbState) -> u16 {
     }
 }
 
-/// Draw the state strip under the orb. Returns the strip dirty region.
-pub fn draw_status(fb: &mut Framebuffer, state: OrbState) -> (u16, u16, u16, u16) {
-    fb.fill_rect(0, BAR_Y - 1, 410, BAR_H + 2, 0);
-    let c = state_color(state);
-    let x0 = (410 - BAR_W) / 2;
-    fb.fill_rect(x0, BAR_Y, BAR_W, BAR_H, c);
-    (0, (BAR_Y - 1) as u16, 410, (BAR_H + 2) as u16)
+/// Fill the state strip buffer with big-endian RGB565 pixels, ready to be
+/// streamed to the panel.
+pub fn render_status(state: OrbState, buf: &mut [u16]) {
+    buf.fill(0);
+    let c = state_color(state).swap_bytes();
+    let x0 = (STATUS_W - BAR_W) / 2;
+    for row in 1..(1 + BAR_H) {
+        let start = row * STATUS_W + x0;
+        buf[start..start + BAR_W].fill(c);
+    }
 }

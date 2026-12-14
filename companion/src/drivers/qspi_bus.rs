@@ -1,28 +1,21 @@
 // QSPI bus driver for the CO5300 AMOLED display, DMA based.
-// Uses SpiDmaBus for large transfers via DMA.
 
-use alloc::vec;
-use alloc::vec::Vec;
 use esp_hal::gpio::Output;
 use esp_hal::spi::master::{Address, Command, DataMode, SpiDmaBus};
 use esp_hal::Blocking;
 
-// Max bytes per DMA transfer (must fit in the DMA TX buffer).
-const DMA_CHUNK: usize = 8000;
+// Largest single DMA transfer. Must stay within the SpiDmaBus TX buffer.
+pub const DMA_CHUNK: usize = 10000;
+const RAMWR_CONTINUOUS: u32 = 0x003C00;
 
 pub struct QspiBus<'d> {
     spi: SpiDmaBus<'d, Blocking>,
     cs: Output<'d>,
-    scratch: Vec<u8>,
 }
 
 impl<'d> QspiBus<'d> {
     pub fn new(spi: SpiDmaBus<'d, Blocking>, cs: Output<'d>) -> Self {
-        Self {
-            spi,
-            cs,
-            scratch: vec![0u8; DMA_CHUNK],
-        }
+        Self { spi, cs }
     }
 
     fn cs_low(&mut self) {
@@ -70,118 +63,53 @@ impl<'d> QspiBus<'d> {
         self.cs_high();
     }
 
+    /// Start a pixel stream. Pixels must be big-endian RGB565 (high byte
+    /// first), which is exactly how the orb band buffer stores them.
     pub fn begin_pixels(&mut self) {
         self.cs_low();
         let _ = self.spi.half_duplex_write(
             DataMode::Quad,
             Command::_8Bit(0x32, DataMode::Single),
-            Address::_24Bit(0x003C00, DataMode::Single),
+            Address::_24Bit(RAMWR_CONTINUOUS, DataMode::Single),
             0,
             &[],
         );
-    }
-
-    pub fn stream_pixels(&mut self, pixels: &[u16]) {
-        if pixels.is_empty() {
-            return;
-        }
-        let max_px = DMA_CHUNK / 2;
-        let mut remaining = pixels;
-        while !remaining.is_empty() {
-            let n = remaining.len().min(max_px);
-            for (i, &px) in remaining[..n].iter().enumerate() {
-                self.scratch[i * 2] = (px >> 8) as u8;
-                self.scratch[i * 2 + 1] = px as u8;
-            }
-            let _ = self.spi.half_duplex_write(
-                DataMode::Quad,
-                Command::None,
-                Address::None,
-                0,
-                &self.scratch[..n * 2],
-            );
-            remaining = &remaining[n..];
-        }
     }
 
     pub fn end_pixels(&mut self) {
         self.cs_high();
     }
 
-    pub fn write_pixels(&mut self, pixels: &[u16]) {
-        if pixels.is_empty() {
-            return;
+    /// Stream raw pixel bytes in quad mode, split in DMA sized chunks.
+    pub fn write_wire_bytes(&mut self, bytes: &[u8]) {
+        let mut rest = bytes;
+        while !rest.is_empty() {
+            let n = rest.len().min(DMA_CHUNK);
+            let _ = self.spi.half_duplex_write(
+                DataMode::Quad,
+                Command::None,
+                Address::None,
+                0,
+                &rest[..n],
+            );
+            rest = &rest[n..];
         }
-        self.cs_low();
-        let max_px = DMA_CHUNK / 2;
-        let mut remaining = pixels;
-        let mut first = true;
-        while !remaining.is_empty() {
-            let n = remaining.len().min(max_px);
-            for (i, &px) in remaining[..n].iter().enumerate() {
-                self.scratch[i * 2] = (px >> 8) as u8;
-                self.scratch[i * 2 + 1] = px as u8;
-            }
-            if first {
-                let _ = self.spi.half_duplex_write(
-                    DataMode::Quad,
-                    Command::_8Bit(0x32, DataMode::Single),
-                    Address::_24Bit(0x003C00, DataMode::Single),
-                    0,
-                    &self.scratch[..n * 2],
-                );
-                first = false;
-            } else {
-                let _ = self.spi.half_duplex_write(
-                    DataMode::Quad,
-                    Command::None,
-                    Address::None,
-                    0,
-                    &self.scratch[..n * 2],
-                );
-            }
-            remaining = &remaining[n..];
-        }
-        self.cs_high();
     }
 
-    pub fn write_repeat(&mut self, color: u16, count: u32) {
-        if count == 0 {
-            return;
+    /// Stream `bytes` zero bytes in quad mode, used to clear the panel at boot.
+    pub fn write_zeros(&mut self, bytes: usize) {
+        let zeros = [0u8; 2048];
+        let mut left = bytes;
+        while left > 0 {
+            let n = left.min(zeros.len());
+            let _ = self.spi.half_duplex_write(
+                DataMode::Quad,
+                Command::None,
+                Address::None,
+                0,
+                &zeros[..n],
+            );
+            left -= n;
         }
-        let hi = (color >> 8) as u8;
-        let lo = color as u8;
-        let max_px = DMA_CHUNK / 2;
-        for i in 0..max_px {
-            self.scratch[i * 2] = hi;
-            self.scratch[i * 2 + 1] = lo;
-        }
-        self.cs_low();
-        let mut remaining = count;
-        let mut first = true;
-        while remaining > 0 {
-            let n = remaining.min(max_px as u32);
-            let bytes = (n as usize) * 2;
-            if first {
-                let _ = self.spi.half_duplex_write(
-                    DataMode::Quad,
-                    Command::_8Bit(0x32, DataMode::Single),
-                    Address::_24Bit(0x003C00, DataMode::Single),
-                    0,
-                    &self.scratch[..bytes],
-                );
-                first = false;
-            } else {
-                let _ = self.spi.half_duplex_write(
-                    DataMode::Quad,
-                    Command::None,
-                    Address::None,
-                    0,
-                    &self.scratch[..bytes],
-                );
-            }
-            remaining -= n;
-        }
-        self.cs_high();
     }
 }

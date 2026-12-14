@@ -1245,6 +1245,7 @@ dependencies = [
  "esp-println",
  "esp-radio",
  "esp-rtos",
+ "esp32s3 0.34.0",
  "libm",
  "log",
  "static_cell",

@@ -5,12 +5,11 @@ use embedded_hal::i2c::I2c;
 
 const FT3168_ADDR: u8 = 0x38;
 
-const REG_FINGER_NUM: u8 = 0x02;
-const REG_X1_H: u8 = 0x03;
-const REG_X1_L: u8 = 0x04;
-const REG_Y1_H: u8 = 0x05;
-const REG_Y1_L: u8 = 0x06;
+const REG_STATUS: u8 = 0x02;
 const REG_POWER_MODE: u8 = 0xA5;
+
+// FT3168 power modes written to 0xA5.
+const POWER_ACTIVE: u8 = 0x00;
 
 #[derive(Debug, Clone, Copy)]
 pub struct TouchPoint {
@@ -49,31 +48,27 @@ impl<I: I2c> Ft3168Touch<I> {
         }
     }
 
-    fn read_reg(&mut self, reg: u8) -> Result<u8, I::Error> {
-        let mut buf = [0u8];
-        self.i2c.write_read(FT3168_ADDR, &[reg], &mut buf)?;
-        Ok(buf[0])
-    }
-
     fn write_reg(&mut self, reg: u8, val: u8) -> Result<(), I::Error> {
         self.i2c.write(FT3168_ADDR, &[reg, val])
     }
 
+    /// Put the controller into active scanning mode. It powers up in monitor
+    /// mode on some boards and does not report touches until 0xA5 is cleared.
     pub fn init(&mut self) -> Result<(), I::Error> {
-        self.write_reg(REG_POWER_MODE, 0x01)
+        self.write_reg(REG_POWER_MODE, POWER_ACTIVE)
     }
 
     pub fn read(&mut self) -> Result<Option<TouchPoint>, I::Error> {
-        let fingers = self.read_reg(REG_FINGER_NUM)?;
+        // Status + first point coordinates in one burst:
+        // [0x02 status, 0x03 X1H, 0x04 X1L, 0x05 Y1H, 0x06 Y1L, 0x07 weight].
+        let mut buf = [0u8; 6];
+        self.i2c.write_read(FT3168_ADDR, &[REG_STATUS], &mut buf)?;
+        let fingers = buf[0] & 0x0F;
         if fingers == 0 {
             return Ok(None);
         }
-        let x_h = self.read_reg(REG_X1_H)? as u16;
-        let x_l = self.read_reg(REG_X1_L)? as u16;
-        let y_h = self.read_reg(REG_Y1_H)? as u16;
-        let y_l = self.read_reg(REG_Y1_L)? as u16;
-        let x = ((x_h & 0x0F) << 8) | x_l;
-        let y = ((y_h & 0x0F) << 8) | y_l;
+        let x = (((buf[1] & 0x0F) as u16) << 8) | buf[2] as u16;
+        let y = (((buf[3] & 0x0F) as u16) << 8) | buf[4] as u16;
         Ok(Some(TouchPoint { x, y, fingers }))
     }
 

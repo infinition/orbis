@@ -32,12 +32,20 @@ fn find_value<'a>(s: &'a str, key: &str) -> Option<&'a str> {
         if j >= bytes.len() {
             return None;
         }
-        if &bytes[i + 1..j] != key {
+        // Only accept the quoted token when it is followed by ':' (a key),
+        // not when it is itself a string value such as "state" in
+        // {"type":"state","state":"idle"}.
+        let is_key = &bytes[i + 1..j] == key;
+        let mut colon = j + 1;
+        while colon < bytes.len() && bytes[colon] == b' ' {
+            colon += 1;
+        }
+        if !is_key || colon >= bytes.len() || bytes[colon] != b':' {
             i = j + 1;
             continue;
         }
-        let mut p = j + 1;
-        while p < bytes.len() && (bytes[p] == b' ' || bytes[p] == b':') {
+        let mut p = colon + 1;
+        while p < bytes.len() && bytes[p] == b' ' {
             p += 1;
         }
         if p >= bytes.len() {
