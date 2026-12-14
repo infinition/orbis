@@ -13,6 +13,12 @@
 [![CI](https://github.com/infinition/orbis/actions/workflows/ci.yml/badge.svg)](https://github.com/infinition/orbis/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/infinition/orbis?include_prereleases)](https://github.com/infinition/orbis/releases)
 
+<img src="docs/screenshots/companion-active.jpg" alt="Orbis ESP32-S3 companion listening" width="190">
+<img src="docs/screenshots/companion-listening.jpg" alt="Orbis ESP32-S3 companion idle" width="190">
+<img src="docs/screenshots/companion-sleep.jpg" alt="Orbis ESP32-S3 companion sleeping" width="190">
+
+**Orbis on the ESP32-S3 companion**
+
 [English](#english) | [Français](#francais)
 
 </div>
