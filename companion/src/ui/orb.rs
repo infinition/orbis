@@ -234,6 +234,11 @@ fn draw_cheeks(fb: &mut Framebuffer) {
 
 /// Render one frame. Returns the dirty region as (x, y, w, h).
 pub fn render(fb: &mut Framebuffer, r: &OrbRender) -> (u16, u16, u16, u16) {
+    // Clear the orb region first. The aura is alpha-blended over the previous
+    // frame, so without this clear it saturates to full intensity after a few
+    // frames and the breathing stops being visible.
+    fb.fill_rect(54, 62, 302, 300, 0);
+
     // Aura: radius and intensity follow the audio level while speaking, and
     // a slow sine breath while idle/connecting.
     let breath = sinf((r.t as f32) * 0.0025) * 0.5 + 0.5;
@@ -244,7 +249,7 @@ pub fn render(fb: &mut Framebuffer, r: &OrbRender) -> (u16, u16, u16, u16) {
         ),
         OrbState::Listening => (R_BODY + 24, 70),
         OrbState::Thinking => (R_BODY + 18 + (breath * 8.0) as i32, 55),
-        _ => (R_BODY + 14 + (breath * 10.0) as i32, 45),
+        _ => (R_BODY + 14 + (breath * 14.0) as i32, 60),
     };
     fill_circle_alpha(fb, CX, CY, aura_r, rgb565(C_AURA), aura_a);
 
@@ -265,5 +270,5 @@ pub fn render(fb: &mut Framebuffer, r: &OrbRender) -> (u16, u16, u16, u16) {
     draw_cheeks(fb);
 
     // Dirty region covers the aura plus the satellite orbit.
-    (60, 62, 290, 300)
+    (54, 62, 302, 300)
 }
