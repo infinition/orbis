@@ -707,6 +707,10 @@ async fn main(_spawner: Spawner) {
     let mut mic_level: u8 = 0;
     let mut pa_active = false;
     let mut last_audio_output: Option<Instant> = None;
+    // Stream positions used to keep the amp on until the audio queued in
+    // tx_fifo and the DMA ring has really been sent to the speaker.
+    let mut tx_written_total: u64 = 0;
+    let mut audio_last_abs: Option<u64> = None;
 
     let mut next_audio = Instant::now();
     let mut next_render = Instant::now();
@@ -794,6 +798,9 @@ async fn main(_spawner: Spawner) {
                     playback_in.clear();
                     playback_pos = 0;
                     tx_fifo.clear();
+                    tx_written_total = 0;
+                    audio_last_abs = None;
+                    last_audio_output = None;
                     mic_pending.clear();
                     resampler.reset();
                     ui_fx.reaction = OrbReaction::None;
@@ -944,6 +951,9 @@ async fn main(_spawner: Spawner) {
             playback_in.clear();
             playback_pos = 0;
             tx_fifo.clear();
+            tx_written_total = 0;
+            audio_last_abs = None;
+            last_audio_output = None;
             mic_pending.clear();
             resampler.reset();
             ui_fx.reaction = OrbReaction::None;
@@ -1026,19 +1036,40 @@ async fn main(_spawner: Spawner) {
                         }
                     }
                     level = ((level as u32 * 3 + (peak >> 7).min(255)) / 4) as u8;
-                    last_audio_output = Some(now);
                 }
             }
-            // The driver only accepts whole 16 ms DMA chunks, so keep the
-            // remainder in a small FIFO until a descriptor is free.
-            tx_fifo.extend_from_slice(&out);
+            // Track the absolute end of the real audio in the TX stream so
+            // the amplifier stays on while samples are still queued in the
+            // FIFO or the DMA ring.
+            if produced_audio > 0 {
+                audio_last_abs = Some(
+                    tx_written_total + tx_fifo.len() as u64 + produced_audio as u64,
+                );
+            }
+            let pending_audio = audio_last_abs
+                .map_or(0u64, |end| end.saturating_sub(tx_written_total));
+            if pending_audio > 0 || produced_audio > 0 {
+                last_audio_output = Some(now);
+            }
+            // Append the real samples produced this tick, then top up with
+            // silence only when the FIFO is running low. Keeping silence out
+            // of a deep FIFO lets queued audio drain instead of accumulating
+            // latency that is never recovered.
+            if produced_audio > 0 {
+                tx_fifo.extend_from_slice(&out[..produced_audio]);
+            }
+            if tx_fifo.len() < TICK_SAMPLES {
+                tx_fifo.extend_from_slice(&out[produced_audio..]);
+            }
             let written = audio.playback_mono(&tx_fifo);
             if written > 0 {
                 tx_fifo.drain(..written);
+                tx_written_total += written as u64;
             }
 
             // Power amp + DAC only while sound is expected, with a short
-            // tail so consecutive sentences do not pop.
+            // tail so consecutive sentences do not pop. last_audio_output
+            // is refreshed until the last queued sample enters the DMA ring.
             let pa_should = playback_pos < playback_in.len()
                 || produced_audio > 0
                 || last_audio_output
@@ -1104,6 +1135,9 @@ async fn main(_spawner: Spawner) {
 
         // Audio being played keeps the orb in the speaking look.
         let ui_playing = playback_pos < playback_in.len() || pa_active;
+        if ui_playing {
+            ui_fx.last_activity = now;
+        }
         let ui_state = display_state(state, ui_playing);
         if now >= next_reveal {
             next_reveal = now + Duration::from_millis(20);
@@ -1140,6 +1174,8 @@ async fn main(_spawner: Spawner) {
                             playback_in.clear();
                             playback_pos = 0;
                             tx_fifo.clear();
+                            tx_written_total = 0;
+                            audio_last_abs = None;
                             resampler.reset();
                             level = 0;
                             last_audio_output = None;
@@ -1214,6 +1250,8 @@ async fn main(_spawner: Spawner) {
                                         playback_in.clear();
                                         playback_pos = 0;
                                         tx_fifo.clear();
+                                        tx_written_total = 0;
+                                        audio_last_abs = None;
                                         mic_pending.clear();
                                         resampler.reset();
                                         level = 0;
@@ -1245,6 +1283,8 @@ async fn main(_spawner: Spawner) {
                                     playback_in.clear();
                                     playback_pos = 0;
                                     tx_fifo.clear();
+                                    tx_written_total = 0;
+                                    audio_last_abs = None;
                                     mic_pending.clear();
                                     resampler.reset();
                                     level = 0;
