@@ -24,7 +24,7 @@ use esp_println::println;
 esp_bootloader_esp_idf::esp_app_desc!();
 
 use embassy_executor::Spawner;
-use embassy_time::{with_timeout, Duration, Instant, Timer};
+use embassy_time::{Duration, Instant, Timer};
 
 use esp_hal::delay::Delay;
 use esp_hal::dma::{DmaRxBuf, DmaTxBuf};
@@ -48,7 +48,8 @@ use crate::net::ws::{Frame, WsClient};
 use crate::orbis::Session;
 use crate::power::Axp2101Power;
 use crate::touch::{Ft3168Touch, SwipeDirection};
-use crate::ui::orb::{OrbRender, OrbState};
+use crate::ui::chrome::{self, BottomInfo, HeaderInfo, ServerStatus, WifiStatus};
+use crate::ui::orb::{OrbReaction, OrbRender, OrbState};
 
 use embassy_net::tcp::TcpSocket;
 use embassy_net::{Config as NetConfig, StackResources};
@@ -57,37 +58,199 @@ use embassy_net::{Config as NetConfig, StackResources};
 const TICK_MS: u64 = 20;
 const TICK_SAMPLES: usize = 320;
 
+// UI timings.
+const SLEEP_AFTER_MS: u64 = 30_000;
+const FOLLOWUP_MS: u64 = 8_000;
+const WAKE_CUE_MS: u64 = 2_500;
+const MAX_TEXT_BYTES: usize = 1536;
+
+/// On-screen feedback state that is not part of the network session.
+struct UiState {
+    silent: bool,
+    sleeping: bool,
+    last_activity: Instant,
+    reaction: OrbReaction,
+    reaction_start: Instant,
+    wake_cue_until: Option<Instant>,
+    followup_until: Option<Instant>,
+    text: Vec<u8>,
+    text_turn: u32,
+    gaze_x: f32,
+    gaze_y: f32,
+    gaze_tx: f32,
+    gaze_ty: f32,
+    last_touch: Option<Instant>,
+}
+
+impl UiState {
+    fn new() -> Self {
+        UiState {
+            silent: false,
+            sleeping: false,
+            last_activity: Instant::now(),
+            reaction: OrbReaction::None,
+            reaction_start: Instant::now(),
+            wake_cue_until: None,
+            followup_until: None,
+            text: Vec::with_capacity(MAX_TEXT_BYTES),
+            text_turn: u32::MAX,
+            gaze_x: 0.0,
+            gaze_y: 0.0,
+            gaze_tx: 0.0,
+            gaze_ty: 0.0,
+            last_touch: None,
+        }
+    }
+
+    fn note_activity(&mut self, now: Instant) {
+        self.sleeping = false;
+        self.last_activity = now;
+    }
+
+    fn react(&mut self, r: OrbReaction, now: Instant) {
+        if r == OrbReaction::None {
+            return;
+        }
+        self.reaction = r;
+        self.reaction_start = now;
+        self.sleeping = false;
+        self.last_activity = now;
+    }
+
+    fn reaction_ms(&self, now: Instant) -> u32 {
+        (now - self.reaction_start).as_millis().min(u32::MAX as u64) as u32
+    }
+
+    fn expire(&mut self, now: Instant) {
+        if self.reaction != OrbReaction::None {
+            let dur = reaction_duration(self.reaction);
+            if (now - self.reaction_start).as_millis() as u64 >= dur {
+                self.reaction = OrbReaction::None;
+            }
+        }
+        if let Some(until) = self.wake_cue_until {
+            if now >= until {
+                self.wake_cue_until = None;
+            }
+        }
+        if let Some(until) = self.followup_until {
+            if now >= until {
+                self.followup_until = None;
+            }
+        }
+    }
+
+    fn append_text(&mut self, turn: u32, bytes: &[u8]) {
+        if self.text_turn != turn {
+            self.text_turn = turn;
+            self.text.clear();
+        }
+        push_text_tail(&mut self.text, bytes);
+    }
+
+    fn set_text(&mut self, turn: u32, bytes: &[u8]) {
+        self.text_turn = turn;
+        self.text.clear();
+        push_text_tail(&mut self.text, bytes);
+    }
+
+    fn followup_ms(&self, now: Instant) -> u32 {
+        match self.followup_until {
+            Some(until) if now < until => (until - now).as_millis() as u32,
+            _ => 0,
+        }
+    }
+}
+
+fn reaction_duration(r: OrbReaction) -> u64 {
+    match r {
+        OrbReaction::None => 0,
+        OrbReaction::Surprised => 900,
+        OrbReaction::Happy => 1100,
+        OrbReaction::Love => 1300,
+    }
+}
+
+fn push_text_tail(buf: &mut Vec<u8>, add: &[u8]) {
+    buf.extend_from_slice(add);
+    if buf.len() > MAX_TEXT_BYTES {
+        let mut start = buf.len() - MAX_TEXT_BYTES;
+        while start < buf.len() && (buf[start] & 0xC0) == 0x80 {
+            start += 1;
+        }
+        buf.drain(..start);
+    }
+}
+
 /// Apply a server state message to the session and visual state.
-fn handle_text(t: &str, state: &mut OrbState, session: &mut Session, pending_followup: &mut bool) {
+fn handle_text(
+    t: &str,
+    state: &mut OrbState,
+    session: &mut Session,
+    pending_followup: &mut bool,
+    ui_fx: &mut UiState,
+    now: Instant,
+) {
     match orbis::json_str(t, "type") {
         Some("state") => {
             let s = orbis::json_str(t, "state").unwrap_or("idle");
-            *state = orbis::state_from_server(s, true);
+            let next = orbis::state_from_server(s, true);
+            if *state == OrbState::Speaking
+                && (next == OrbState::Listening || next == OrbState::Idle)
+            {
+                ui_fx.react(OrbReaction::Happy, now);
+            }
+            *state = next;
+            if next != OrbState::Listening {
+                ui_fx.followup_until = None;
+            }
+            if next != OrbState::Idle && next != OrbState::Connecting {
+                ui_fx.sleeping = false;
+                ui_fx.last_activity = now;
+            }
+        }
+        Some("wake") => {
+            if let Some(id) = orbis::json_u32(t, "turn_id") {
+                session.turn_id = id;
+            }
+            ui_fx.react(OrbReaction::Surprised, now);
+            ui_fx.wake_cue_until = Some(now + Duration::from_millis(WAKE_CUE_MS));
+            ui_fx.followup_until = None;
+        }
+        Some("assistant_delta") => {
+            let turn = orbis::json_u32(t, "turn_id").unwrap_or(session.turn_id);
+            if let Some(bytes) = orbis::json_text(t, "text") {
+                ui_fx.append_text(turn, &bytes);
+            }
         }
         Some("assistant_done") => {
             session.turn_id = orbis::json_u32(t, "turn_id").unwrap_or(0);
             session.followup = orbis::json_bool(t, "followup").unwrap_or(false);
             *pending_followup = session.followup;
+            if let Some(bytes) = orbis::json_text(t, "text") {
+                ui_fx.set_text(session.turn_id, &bytes);
+            }
         }
         _ => {}
     }
 }
 
-/// Action triggered by a tap: interrupt while speaking, otherwise ensure
-/// the microphone is active, and in wake mode open a command window right
-/// away without requiring the wake word.
+/// Action triggered by a tap: interrupt while speaking or listening, otherwise
+/// ensure the microphone is active, and in wake mode open a command window
+/// right away without requiring the wake word.
 fn tap_command(state: OrbState, ui_state: OrbState, session: &mut Session) -> Option<&'static str> {
-    if ui_state == OrbState::Speaking || state == OrbState::Thinking {
+    if ui_state == OrbState::Speaking
+        || ui_state == OrbState::Listening
+        || state == OrbState::Thinking
+    {
         session.mic_active = true;
         Some("{\"type\":\"interrupt\",\"listen\":true}")
     } else if session.wake_mode {
         if !session.mic_active {
             session.mic_active = true;
             Some("{\"type\":\"start\"}")
-        } else if state == OrbState::Listening {
-            Some("{\"type\":\"interrupt\",\"listen\":true}")
         } else {
-            Some("{\"type\":\"start\"}")
+            Some("{\"type\":\"interrupt\",\"listen\":true}")
         }
     } else if session.mic_active {
         session.mic_active = false;
@@ -195,27 +358,17 @@ async fn main(_spawner: Spawner) {
     let (stack, runner) = embassy_net::new(wifi_interfaces.sta, net_config, resources, 12345u64);
     _spawner.spawn(net::wifi::net_task(runner)).ok();
 
-    let mut wifi_up = false;
+    let mut wifi_ready = false;
     if net::wifi::has_credentials() {
-        if wifi_controller.set_config(&net::wifi::mode_config()).is_ok()
-            && wifi_controller.start().is_ok()
-        {
-            match with_timeout(Duration::from_secs(15), wifi_controller.connect_async()).await {
-                Ok(Ok(())) => {
-                    for _ in 0..100 {
-                        if stack.config_v4().is_some() {
-                            break;
-                        }
-                        Timer::after(Duration::from_millis(100)).await;
-                    }
-                    wifi_up = stack.config_v4().is_some();
-                }
-                Ok(Err(e)) => println!("[WIFI] connect failed: {:?}", e),
-                Err(_) => println!("[WIFI] connect timed out"),
-            }
+        match wifi_controller.set_config(&net::wifi::mode_config()) {
+            Ok(()) => match wifi_controller.start() {
+                Ok(()) => wifi_ready = true,
+                Err(e) => println!("[WIFI] start failed: {:?}", e),
+            },
+            Err(e) => println!("[WIFI] set_config failed: {:?}", e),
         }
     }
-    println!("[WIFI] connected={}", wifi_up);
+    let mut wifi_up = false;
 
     // === Audio: I2S full-duplex, ES8311 speaker + ES7210 microphones ===
     //
@@ -307,6 +460,7 @@ async fn main(_spawner: Spawner) {
 
     let mut session = Session::new(net::wifi::wake_mode());
     let mut state = OrbState::Offline;
+    let mut ui_fx = UiState::new();
 
     // Socket buffers live for the whole program; one socket is held at a time.
     static mut WS_RX: [u8; 8192] = [0u8; 8192];
@@ -314,7 +468,10 @@ async fn main(_spawner: Spawner) {
 
     let mut ws: Option<WsClient<'static>> = None;
     let mut ws_connected = false;
+    let mut server_ready = false;
     let mut next_reconnect = Instant::now();
+    let mut next_wifi_check = Instant::now();
+    let mut next_wifi_try = Instant::now();
 
     // Audio + animation plumbing.
     let mut playback_in: Vec<i16> = Vec::with_capacity(8192);
@@ -325,15 +482,28 @@ async fn main(_spawner: Spawner) {
     let mut mic_scratch = [0i16; 1024];
     let mut pending_followup = false;
     let mut level: u8 = 0;
+    let mut mic_level: u8 = 0;
     let mut pa_active = false;
     let mut last_audio_output: Option<Instant> = None;
 
     let mut next_audio = Instant::now();
     let mut next_render = Instant::now();
     let mut next_touch = Instant::now();
-    let mut rendered_state = OrbState::Connecting;
-    let mut band_buf = alloc::vec![0u16; ui::orb::ORB_W * ui::orb::BAND_H];
-    let mut status_buf = alloc::vec![0u16; ui::STATUS_W * ui::STATUS_H];
+    let mut next_battery = Instant::now();
+    let mut next_bottom = Instant::now();
+    let mut force_render = true;
+    let mut bottom_dirty = true;
+    let mut battery_pct: Option<u8> = None;
+    let mut charging = false;
+    let mut battery_logged = false;
+    let mut last_header: Option<HeaderInfo> = None;
+    let mut last_bottom_state = OrbState::Connecting;
+    let mut last_bottom_sleep = false;
+    let mut last_bottom_silent = false;
+    let mut last_bottom_text_len = 0usize;
+    let mut last_bottom_wake_cue = false;
+
+    let mut band_buf = alloc::vec![0u16; ui::chrome::SCREEN_W * 48];
 
     // Button + touch.
     let boot_button = Input::new(peripherals.GPIO0, InputConfig::default().with_pull(Pull::Up));
@@ -341,6 +511,45 @@ async fn main(_spawner: Spawner) {
 
     loop {
         let now = Instant::now();
+
+        // Keep WiFi association alive: retry connect when the link drops and
+        // enable the network only once DHCP assigned an address.
+        if wifi_ready && now >= next_wifi_check {
+            next_wifi_check = now + Duration::from_millis(500);
+            let link = matches!(wifi_controller.is_connected(), Ok(true));
+            if !link && now >= next_wifi_try {
+                next_wifi_try = now + Duration::from_secs(5);
+                let _ = wifi_controller.connect();
+            }
+            let up = link && stack.config_v4().is_some();
+            if up != wifi_up {
+                wifi_up = up;
+                if up {
+                    println!("[WIFI] connected");
+                    next_reconnect = now;
+                } else {
+                    println!("[WIFI] link lost");
+                    ws = None;
+                    ws_connected = false;
+                    server_ready = false;
+                    state = OrbState::Offline;
+                    session.mic_active = false;
+                    pending_followup = false;
+                    playback_in.clear();
+                    playback_pos = 0;
+                    tx_fifo.clear();
+                    mic_pending.clear();
+                    resampler.reset();
+                    ui_fx.reaction = OrbReaction::None;
+                    ui_fx.sleeping = false;
+                    ui_fx.wake_cue_until = None;
+                    ui_fx.followup_until = None;
+                    force_render = true;
+                    bottom_dirty = true;
+                    next_reconnect = now + Duration::from_secs(1);
+                }
+            }
+        }
 
         // Reconnect WebSocket when the previous one closed.
         if ws.is_none() && wifi_up && now >= next_reconnect {
@@ -373,7 +582,12 @@ async fn main(_spawner: Spawner) {
                 Ok(()) => {
                     ws = Some(client);
                     ws_connected = false;
+                    server_ready = false;
                     state = OrbState::Connecting;
+                    session.mic_active = false;
+                    pending_followup = false;
+                    force_render = true;
+                    bottom_dirty = true;
                 }
                 Err(_) => {
                     next_reconnect = now + Duration::from_secs(3);
@@ -402,17 +616,30 @@ async fn main(_spawner: Spawner) {
                     Frame::Text(t) => {
                         let text = core::str::from_utf8(&t).unwrap_or("");
                         if orbis::json_str(text, "type") == Some("ready") {
+                            server_ready = true;
                             state = OrbState::Idle;
+                            ui_fx.last_activity = now;
                             if session.wake_mode && !session.mic_active {
                                 session.mic_active = true;
                                 client.queue_text("{\"type\":\"start\"}");
                             }
+                            force_render = true;
+                            bottom_dirty = true;
                         } else {
-                            handle_text(text, &mut state, &mut session, &mut pending_followup);
+                            handle_text(
+                                text,
+                                &mut state,
+                                &mut session,
+                                &mut pending_followup,
+                                &mut ui_fx,
+                                now,
+                            );
+                            force_render = true;
+                            bottom_dirty = true;
                         }
                     }
                     Frame::Binary(b) => {
-                        if b.len() >= 5 && b[0] == 2 {
+                        if !ui_fx.silent && b.len() >= 5 && b[0] == 2 {
                             let samples = (b.len() - 5) / 2;
                             playback_in.reserve(samples);
                             for i in 0..samples {
@@ -437,6 +664,7 @@ async fn main(_spawner: Spawner) {
         if closed_detected {
             ws = None;
             ws_connected = false;
+            server_ready = false;
             state = OrbState::Offline;
             session.mic_active = false;
             pending_followup = false;
@@ -445,6 +673,12 @@ async fn main(_spawner: Spawner) {
             tx_fifo.clear();
             mic_pending.clear();
             resampler.reset();
+            ui_fx.reaction = OrbReaction::None;
+            ui_fx.sleeping = false;
+            ui_fx.wake_cue_until = None;
+            ui_fx.followup_until = None;
+            force_render = true;
+            bottom_dirty = true;
             next_reconnect = Instant::now() + Duration::from_secs(1);
         }
 
@@ -469,10 +703,20 @@ async fn main(_spawner: Spawner) {
                 && !pending_followup;
             if mic_streaming {
                 if n > 0 {
+                    let mut peak = 0i32;
+                    for &s in &mic_scratch[..n] {
+                        let a = (s as i32).abs();
+                        if a > peak {
+                            peak = a;
+                        }
+                    }
+                    let target = ((peak >> 6).min(255)) as u16;
+                    mic_level = ((mic_level as u16 * 3 + target) / 4) as u8;
                     mic_pending.extend_from_slice(&mic_scratch[..n]);
                 }
             } else {
                 mic_pending.clear();
+                mic_level = (mic_level as u16 * 3 / 4) as u8;
             }
 
             // Playback: resample 24 kHz server audio to 16 kHz, exactly one
@@ -552,14 +796,43 @@ async fn main(_spawner: Spawner) {
                             session.turn_id
                         );
                         client.queue_text(&msg);
+                        ui_fx.followup_until = Some(now + Duration::from_millis(FOLLOWUP_MS));
+                        bottom_dirty = true;
                     }
                 }
+            }
+        }
+
+        // Battery level, polled every 5 s.
+        if now >= next_battery {
+            next_battery = now + Duration::from_secs(5);
+            let pct = power.get_battery_percent().ok();
+            let chg = power.is_charging().unwrap_or(false);
+            if !battery_logged {
+                battery_logged = true;
+                println!("[BAT] pct={:?} charging={}", pct, chg);
+            }
+            if pct != battery_pct || chg != charging {
+                battery_pct = pct;
+                charging = chg;
             }
         }
 
         // Audio being played keeps the orb in the speaking look.
         let ui_playing = playback_pos < playback_in.len() || pa_active;
         let ui_state = display_state(state, ui_playing);
+
+        ui_fx.expire(now);
+        if ui_fx.reaction == OrbReaction::None
+            && !ui_fx.sleeping
+            && ui_state == OrbState::Idle
+            && (now - ui_fx.last_activity) >= Duration::from_millis(SLEEP_AFTER_MS)
+        {
+            ui_fx.sleeping = true;
+            force_render = true;
+            bottom_dirty = true;
+        }
+        let sleeping_now = ui_fx.sleeping && ui_state == OrbState::Idle && ui_fx.reaction == OrbReaction::None;
 
         // === Input ===
         let pressed = boot_button.is_low();
@@ -576,46 +849,105 @@ async fn main(_spawner: Spawner) {
                             level = 0;
                             last_audio_output = None;
                             pending_followup = false;
+                            ui_fx.followup_until = None;
                         }
                         if let Some(client) = ws.as_mut() {
                             client.queue_text(cmd);
                         }
+                        ui_fx.react(OrbReaction::Surprised, now);
+                        ui_fx.wake_cue_until = Some(now + Duration::from_millis(WAKE_CUE_MS));
+                        force_render = true;
+                        bottom_dirty = true;
                     }
                 } else if !session.mic_active {
                     session.mic_active = true;
+                    ui_fx.note_activity(now);
                     if let Some(client) = ws.as_mut() {
                         client.queue_text("{\"type\":\"start\"}");
                     }
+                    bottom_dirty = true;
                 }
             } else if session.mic_active && !session.wake_mode {
                 session.mic_active = false;
                 if let Some(client) = ws.as_mut() {
                     client.queue_text("{\"type\":\"stop\"}");
                 }
+                bottom_dirty = true;
             }
         }
 
         if now >= next_touch {
             next_touch = now + Duration::from_millis(8);
             match touch.poll() {
-                Ok((_, swipe)) => {
+                Ok((point, swipe)) => {
+                    if let Some(tp) = point {
+                        let dx = ((tp.x as f32 - 205.0) / 150.0).clamp(-1.0, 1.0);
+                        let dy = ((tp.y as f32 - 230.0) / 190.0).clamp(-1.0, 1.0);
+                        ui_fx.gaze_tx = dx * 100.0;
+                        ui_fx.gaze_ty = dy * 100.0;
+                        ui_fx.last_touch = Some(now);
+                    }
                     if let Some(sw) = swipe {
                         match sw {
                             SwipeDirection::Up => {
                                 session.wake_mode = true;
                                 session.mic_active = true;
+                                ui_fx.note_activity(now);
                                 if let Some(client) = ws.as_mut() {
                                     client.queue_text("{\"type\":\"start\"}");
                                 }
+                                bottom_dirty = true;
                             }
                             SwipeDirection::Down => {
                                 session.mic_active = false;
                                 if let Some(client) = ws.as_mut() {
                                     client.queue_text("{\"type\":\"stop\"}");
                                 }
+                                bottom_dirty = true;
                             }
-                            SwipeDirection::Tap => {
-                                if let Some(cmd) = tap_command(state, ui_state, &mut session) {
+                            SwipeDirection::Tap { x, y } => {
+                                println!("[TOUCH] tap {} {}", x, y);
+                                ui_fx.note_activity(now);
+                                if chrome::silent_button_hit(x, y) {
+                                    ui_fx.silent = !ui_fx.silent;
+                                    if ui_fx.silent {
+                                        // Drop any audio in flight right away.
+                                        playback_in.clear();
+                                        playback_pos = 0;
+                                        tx_fifo.clear();
+                                        mic_pending.clear();
+                                        resampler.reset();
+                                        level = 0;
+                                        last_audio_output = None;
+                                        if pa_active {
+                                            pa_active = false;
+                                            pa_en.set_low();
+                                            let _ = audio_codec.shutdown();
+                                        }
+                                    }
+                                    bottom_dirty = true;
+                                } else if chrome::mic_button_hit(x, y) {
+                                    if session.mic_active {
+                                        session.mic_active = false;
+                                        if let Some(client) = ws.as_mut() {
+                                            client.queue_text("{\"type\":\"stop\"}");
+                                        }
+                                    } else {
+                                        session.mic_active = true;
+                                        ui_fx.followup_until = None;
+                                        if let Some(client) = ws.as_mut() {
+                                            client.queue_text("{\"type\":\"start\"}");
+                                        }
+                                    }
+                                    bottom_dirty = true;
+                                } else if ui_state == OrbState::Listening
+                                    && session.mic_active
+                                    && !ui_playing
+                                {
+                                    // Petting the orb while it listens.
+                                    ui_fx.react(OrbReaction::Love, now);
+                                    force_render = true;
+                                } else if let Some(cmd) = tap_command(state, ui_state, &mut session) {
                                     if cmd.starts_with("{\"type\":\"interrupt") {
                                         playback_in.clear();
                                         playback_pos = 0;
@@ -624,10 +956,16 @@ async fn main(_spawner: Spawner) {
                                         level = 0;
                                         last_audio_output = None;
                                         pending_followup = false;
+                                        ui_fx.followup_until = None;
                                     }
                                     if let Some(client) = ws.as_mut() {
                                         client.queue_text(cmd);
                                     }
+                                    ui_fx.react(OrbReaction::Surprised, now);
+                                    ui_fx.wake_cue_until =
+                                        Some(now + Duration::from_millis(WAKE_CUE_MS));
+                                    force_render = true;
+                                    bottom_dirty = true;
                                 }
                             }
                             _ => {}
@@ -639,29 +977,111 @@ async fn main(_spawner: Spawner) {
         }
 
         // === Render ===
-        if now >= next_render {
-            next_render = now + Duration::from_millis(33);
+        let offline_slow = ui_state == OrbState::Offline && ui_fx.reaction == OrbReaction::None;
+        let render_due = now >= next_render || force_render;
+        if render_due {
+            next_render = now + Duration::from_millis(if offline_slow { 200 } else { 33 });
+            force_render = false;
+
+            // Gaze follows a recent touch, then eases back to center.
+            let gaze_allowed = matches!(ui_state, OrbState::Idle | OrbState::Listening)
+                && !sleeping_now
+                && ui_fx.reaction == OrbReaction::None;
+            if !gaze_allowed
+                || ui_fx
+                    .last_touch
+                    .map_or(true, |t| (now - t) >= Duration::from_millis(2200))
+            {
+                ui_fx.gaze_tx = 0.0;
+                ui_fx.gaze_ty = 0.0;
+            }
+            ui_fx.gaze_x += (ui_fx.gaze_tx - ui_fx.gaze_x) * 0.28;
+            ui_fx.gaze_y += (ui_fx.gaze_ty - ui_fx.gaze_y) * 0.28;
+
             let render = OrbRender {
                 state: ui_state,
                 level,
                 t: (now.as_millis() & 0xFFFF_FFFF) as u32,
+                sleeping: sleeping_now,
+                reaction: ui_fx.reaction,
+                reaction_ms: ui_fx.reaction_ms(now),
+                gaze_x: ui_fx.gaze_x.clamp(-100.0, 100.0) as i8,
+                gaze_y: ui_fx.gaze_y.clamp(-100.0, 100.0) as i8,
             };
-            ui::orb::render_to_display(&mut display, &mut band_buf, &render);
+            ui::orb::render_to_display(
+                &mut display,
+                &mut band_buf[..ui::orb::ORB_W * ui::orb::BAND_H],
+                &render,
+            );
+        }
 
-            if ui_state != rendered_state {
-                rendered_state = ui_state;
-                ui::render_status(ui_state, &mut status_buf);
-                display.set_addr_window(0, ui::STATUS_Y, ui::STATUS_W as u16, ui::STATUS_H as u16);
-                display.bus_mut().begin_pixels();
-                let bytes = unsafe {
-                    core::slice::from_raw_parts(
-                        status_buf.as_ptr() as *const u8,
-                        ui::STATUS_W * ui::STATUS_H * 2,
-                    )
-                };
-                display.bus_mut().write_wire_bytes(bytes);
-                display.bus_mut().end_pixels();
-            }
+        // Header redraw on change.
+        let header_info = HeaderInfo {
+            silent: ui_fx.silent,
+            mic_on: session.mic_active,
+            wifi: if wifi_up {
+                WifiStatus::Up
+            } else if wifi_ready {
+                WifiStatus::Connecting
+            } else {
+                WifiStatus::Down
+            },
+            server: if server_ready && ws_connected {
+                ServerStatus::Ready
+            } else if ws.is_some() || wifi_up {
+                ServerStatus::Connecting
+            } else {
+                ServerStatus::Offline
+            },
+            battery_pct,
+            charging,
+        };
+        if last_header != Some(header_info) {
+            last_header = Some(header_info);
+            chrome::render_header_to_display(&mut display, &mut band_buf, &header_info);
+        }
+
+        // Bottom panel: continuous refresh while animated, otherwise on change.
+        let followup_ms = ui_fx.followup_ms(now);
+        let wake_cue_now = ui_state == OrbState::Listening
+            && ui_fx
+                .wake_cue_until
+                .map_or(false, |until| now < until);
+        if ui_state != last_bottom_state
+            || sleeping_now != last_bottom_sleep
+            || ui_fx.silent != last_bottom_silent
+            || ui_fx.text.len() != last_bottom_text_len
+            || wake_cue_now != last_bottom_wake_cue
+        {
+            bottom_dirty = true;
+            last_bottom_state = ui_state;
+            last_bottom_sleep = sleeping_now;
+            last_bottom_silent = ui_fx.silent;
+            last_bottom_text_len = ui_fx.text.len();
+            last_bottom_wake_cue = wake_cue_now;
+        }
+        let bottom_animated = matches!(
+            ui_state,
+            OrbState::Listening | OrbState::Thinking | OrbState::Speaking
+        ) || followup_ms > 0
+            || ui_fx.reaction != OrbReaction::None
+            || ui_fx.text.len() != last_bottom_text_len;
+        if bottom_dirty || (now >= next_bottom && bottom_animated) {
+            bottom_dirty = false;
+            next_bottom = now + Duration::from_millis(60);
+            let text_str = core::str::from_utf8(&ui_fx.text).unwrap_or("");
+            let info = BottomInfo {
+                silent: ui_fx.silent,
+                state: ui_state,
+                sleeping: sleeping_now,
+                text: text_str,
+                wake_cue: wake_cue_now,
+                level,
+                mic_level,
+                t: (now.as_millis() & 0xFFFF_FFFF) as u32,
+                followup_ms,
+            };
+            chrome::render_bottom_to_display(&mut display, &mut band_buf, &info);
         }
 
         if let Some(client) = ws.as_mut() {

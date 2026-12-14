@@ -24,7 +24,7 @@ pub enum SwipeDirection {
     Down,
     Left,
     Right,
-    Tap,
+    Tap { x: u16, y: u16 },
 }
 
 pub struct Ft3168Touch<I> {
@@ -92,8 +92,12 @@ impl<I: I2c> Ft3168Touch<I> {
                     let dy = self.last_y as i32 - self.start_y as i32;
                     let abs_dx = dx.unsigned_abs();
                     let abs_dy = dy.unsigned_abs();
+                    let tap = SwipeDirection::Tap {
+                        x: self.start_x,
+                        y: self.start_y,
+                    };
                     let direction = if abs_dx < 30 && abs_dy < 30 {
-                        SwipeDirection::Tap
+                        tap
                     } else if abs_dx > abs_dy * 3 / 2 {
                         if dx > 0 {
                             SwipeDirection::Right
@@ -107,7 +111,7 @@ impl<I: I2c> Ft3168Touch<I> {
                             SwipeDirection::Up
                         }
                     } else {
-                        SwipeDirection::Tap
+                        tap
                     };
                     Ok((None, Some(direction)))
                 } else {
