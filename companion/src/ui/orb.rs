@@ -46,7 +46,7 @@ pub struct OrbRender {
 
 // Orb region on the 410x502 panel.
 pub const ORB_X: u16 = 54;
-pub const ORB_Y: u16 = 54;
+pub const ORB_Y: u16 = 48;
 pub const ORB_W: usize = 302;
 pub const ORB_H: usize = 300;
 pub const BAND_H: usize = 50;
@@ -59,8 +59,8 @@ const OX: f32 = ORB_X as f32 + (ORB_W as f32 - 240.0 * S) * 0.5;
 const OY: f32 = ORB_Y as f32 + (ORB_H as f32 - 230.0 * S) * 0.5;
 
 // Palette (web CSS variables).
-const C_BG: (u8, u8, u8) = (0x12, 0x12, 0x13);
-const C_BG_DEEP: (u8, u8, u8) = (0x0c, 0x0c, 0x0d);
+const C_BG: (u8, u8, u8) = (0x00, 0x00, 0x00);
+const C_BG_DEEP: (u8, u8, u8) = (0x00, 0x00, 0x00);
 const C_BODY: (u8, u8, u8) = (0xff, 0x7a, 0x2f);
 const C_BODY_DARK: (u8, u8, u8) = (0xa8, 0x47, 0x0f);
 const C_ACCENT: (u8, u8, u8) = (0xff, 0xa0, 0x5c);
@@ -661,9 +661,10 @@ fn make_ctx<'a>(
     let offline = v == Visual::Offline;
     let pal = make_palette(offline);
     let bob = bob_affine(r, v);
-    let svg_to_screen = Aff::translate(OX, OY).mul(&Aff::scale_about(S, S, 0.0, 0.0));
     let screen_to_svg = Aff::scale_about(INV_S, INV_S, 0.0, 0.0).mul(&Aff::translate(-OX, -OY));
-    let forward = svg_to_screen.mul(&bob);
+    // draw_local maps local -> SVG world with forward, then SVG -> screen
+    // with OX/OY and S, so forward must be the bob transform alone.
+    let forward = bob;
     let to_local = bob.invert().mul(&screen_to_svg);
 
     let t = r.t;

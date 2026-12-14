@@ -273,7 +273,7 @@ fn display_state(state: OrbState, playing: bool) -> OrbState {
 
 #[esp_rtos::main]
 async fn main(_spawner: Spawner) {
-    esp_alloc::heap_allocator!(size: 200 * 1024);
+    esp_alloc::heap_allocator!(size: 150 * 1024);
 
     let peripherals = esp_hal::init(
         esp_hal::Config::default().with_cpu_clock(esp_hal::clock::CpuClock::_240MHz),

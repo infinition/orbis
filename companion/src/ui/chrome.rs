@@ -12,13 +12,13 @@ use crate::ui::strings;
 
 pub const SCREEN_W: usize = 410;
 pub const SCREEN_H: usize = 502;
-pub const HEADER_H: i32 = 48;
-pub const BOTTOM_Y: i32 = 356;
-pub const BOTTOM_H: i32 = 140;
+pub const HEADER_H: i32 = 56;
+pub const BOTTOM_Y: i32 = 346;
+pub const BOTTOM_H: i32 = 124;
 
-const C_BG: u16 = rgb(0x12, 0x12, 0x13);
-const C_PANEL: u16 = rgb(0x19, 0x1a, 0x1b);
-const C_PANEL_SOFT: u16 = rgb(0x1e, 0x1f, 0x21);
+const C_BG: u16 = rgb(0x00, 0x00, 0x00);
+const C_PANEL: u16 = rgb(0x0e, 0x0f, 0x10);
+const C_PANEL_SOFT: u16 = rgb(0x16, 0x17, 0x18);
 const C_PANEL_ACTIVE: u16 = rgb(0x2e, 0x1f, 0x16);
 const C_LINE: u16 = rgb(0x2b, 0x2b, 0x2e);
 const C_MUTED: u16 = rgb(0x8b, 0x8b, 0x92);
@@ -69,11 +69,11 @@ pub struct BottomInfo<'a> {
 
 // Hit boxes for the two header buttons.
 pub fn silent_button_hit(x: u16, y: u16) -> bool {
-    x >= 6 && x <= 54 && y >= 2 && y <= 46
+    x >= 50 && x <= 102 && y >= 2 && y <= 54
 }
 
 pub fn mic_button_hit(x: u16, y: u16) -> bool {
-    x >= 356 && x <= 404 && y >= 2 && y <= 46
+    x >= 308 && x <= 360 && y >= 2 && y <= 54
 }
 
 fn state_color(state: OrbState) -> u16 {
@@ -199,35 +199,36 @@ fn battery_color(pct: u8, charging: bool) -> u16 {
 fn draw_header(c: &mut Canvas, info: &HeaderInfo) {
     c.clear(C_BG);
 
-    // Left button: silent / text mode.
+    // Left button: silent / text mode. Buttons sit inward from the rounded
+    // panel corners.
     let (lx, lfill, lborder) = if info.silent {
-        (10, C_PANEL_ACTIVE, C_ORANGE)
+        (56, C_PANEL_ACTIVE, C_ORANGE)
     } else {
-        (10, C_PANEL_SOFT, C_LINE)
+        (56, C_PANEL_SOFT, C_LINE)
     };
-    c.round_rect(lx, 4, 40, 40, 12, lfill, lborder, if info.silent { 2 } else { 1 });
+    c.round_rect(lx, 8, 40, 40, 12, lfill, lborder, if info.silent { 2 } else { 1 });
     let icon_col = if info.silent { C_ORANGE } else { C_TEXT_SOFT };
     let lcx = lx + 20;
-    draw_speaker_icon(c, lcx, 24, icon_col);
+    draw_speaker_icon(c, lcx, 28, icon_col);
     if info.silent {
-        c.line(lcx - 8, 32, lcx + 8, 16, 3, C_ORANGE);
+        c.line(lcx - 8, 36, lcx + 8, 20, 3, C_ORANGE);
     } else {
-        arc_wrapped(c, lcx + 2, 24, 5, 2, -45, 45, C_ACCENT);
-        arc_wrapped(c, lcx + 2, 24, 9, 2, -45, 45, C_ACCENT);
+        arc_wrapped(c, lcx + 2, 28, 5, 2, -45, 45, C_ACCENT);
+        arc_wrapped(c, lcx + 2, 28, 9, 2, -45, 45, C_ACCENT);
     }
 
     // Right button: microphone / wake listening toggle.
     let (rx, rfill, rborder) = if info.mic_on {
-        (360, C_PANEL_ACTIVE, C_ACCENT)
+        (314, C_PANEL_ACTIVE, C_ACCENT)
     } else {
-        (360, C_PANEL_SOFT, C_LINE)
+        (314, C_PANEL_SOFT, C_LINE)
     };
-    c.round_rect(rx, 4, 40, 40, 12, rfill, rborder, if info.mic_on { 2 } else { 1 });
+    c.round_rect(rx, 8, 40, 40, 12, rfill, rborder, if info.mic_on { 2 } else { 1 });
     let mic_col = if info.mic_on { C_ACCENT } else { C_MUTED };
     let rcx = rx + 20;
-    draw_mic_icon(c, rcx, 24, mic_col, rfill);
+    draw_mic_icon(c, rcx, 28, mic_col, rfill);
     if !info.mic_on {
-        c.line(rcx - 9, 33, rcx + 9, 15, 3, C_MUTED);
+        c.line(rcx - 9, 37, rcx + 9, 19, 3, C_MUTED);
     }
 
     // Center indicators: WiFi, Orbis server, battery.
@@ -236,36 +237,36 @@ fn draw_header(c: &mut Canvas, info: &HeaderInfo) {
         WifiStatus::Connecting => C_AMBER,
         WifiStatus::Down => C_DANGER,
     };
-    draw_wifi_icon(c, 134, 20, wifi_col);
+    draw_wifi_icon(c, 150, 26, wifi_col);
 
     let srv_col = match info.server {
         ServerStatus::Ready => C_GREEN,
         ServerStatus::Connecting => C_AMBER,
         ServerStatus::Offline => C_DANGER,
     };
-    draw_server_icon(c, 172, 25, srv_col, C_BG);
+    draw_server_icon(c, 186, 29, srv_col, C_BG);
 
     let pct = info.battery_pct;
     let col = pct.map_or(C_MUTED, |p| battery_color(p, info.charging));
     // Battery outline + nub.
-    c.fill_round_rect(198, 16, 26, 15, 4, C_MUTED);
-    c.fill_rect(224, 20, 4, 7, C_MUTED);
-    c.fill_rect(201, 19, 20, 9, C_BG);
+    c.fill_round_rect(212, 21, 26, 15, 4, C_MUTED);
+    c.fill_rect(238, 25, 4, 7, C_MUTED);
+    c.fill_rect(215, 24, 20, 9, C_BG);
     if let Some(p) = pct {
         let lw = (20 * p as i32 + 50) / 100;
         if lw > 0 {
-            c.fill_rect(201, 19, lw.clamp(1, 20), 9, col);
+            c.fill_rect(215, 24, lw.clamp(1, 20), 9, col);
         }
     }
     if info.charging {
         // Small bolt over the battery.
         let bolt = [
-            (213.0, 17.0),
-            (207.0, 24.0),
-            (211.0, 24.0),
-            (210.0, 30.0),
-            (217.0, 22.0),
-            (213.0, 22.0),
+            (227.0, 22.0),
+            (221.0, 29.0),
+            (225.0, 29.0),
+            (224.0, 35.0),
+            (231.0, 27.0),
+            (227.0, 27.0),
         ];
         fill_poly(c, &bolt, C_AMBER);
     }
@@ -273,7 +274,7 @@ fn draw_header(c: &mut Canvas, info: &HeaderInfo) {
         Some(p) => format!("{}%", p),
         None => alloc::string::String::from("--%"),
     };
-    c.draw_text(&label, 233, 12, 2, C_TEXT_SOFT);
+    c.draw_text(&label, 248, 18, 2, C_TEXT_SOFT);
 }
 
 fn draw_equalizer(c: &mut Canvas, cx: i32, baseline: i32, level: u8, t: u32, color: u16) {
@@ -299,7 +300,8 @@ fn draw_thinking_dots(c: &mut Canvas, cx: i32, cy: i32, t: u32) {
 
 fn draw_bottom(c: &mut Canvas, info: &BottomInfo) {
     c.clear(C_BG);
-    c.round_rect(8, BOTTOM_Y, 394, BOTTOM_H, 16, C_PANEL, C_LINE, 1);
+    // Inset from the rounded display corners.
+    c.round_rect(28, BOTTOM_Y, 354, BOTTOM_H, 16, C_PANEL, C_LINE, 1);
 
     if info.silent {
         let body = if info.text.is_empty() {
@@ -309,7 +311,7 @@ fn draw_bottom(c: &mut Canvas, info: &BottomInfo) {
         };
         let color = if info.text.is_empty() { C_MUTED } else { C_TEXT };
         let mut lines: [Line; 8] = [Line::default(); 8];
-        let n = wrap_tail(body, 358, 2, &mut lines);
+        let n = wrap_tail(body, 322, 2, &mut lines);
         let shown = n.min(4);
         let lh = line_height(2);
         let total = shown as i32 * 26 + (shown as i32 - 1).max(0) * (lh - 26);
@@ -317,7 +319,7 @@ fn draw_bottom(c: &mut Canvas, info: &BottomInfo) {
         for i in (n - shown)..n {
             let line = lines[i];
             let text = &body[line.start..line.end];
-            c.draw_text(text, 24, y, 2, color);
+            c.draw_text(text, 44, y, 2, color);
             y += lh;
         }
         return;
@@ -334,7 +336,7 @@ fn draw_bottom(c: &mut Canvas, info: &BottomInfo) {
         strings::caption(info.state, info.sleeping)
     };
     let mut lines: [Line; 8] = [Line::default(); 8];
-    let n = wrap_tail(caption, 356, 2, &mut lines).min(2);
+    let n = wrap_tail(caption, 320, 2, &mut lines).min(2);
     let mut y = BOTTOM_Y + 44;
     for i in 0..n {
         let line = lines[i];
@@ -345,20 +347,20 @@ fn draw_bottom(c: &mut Canvas, info: &BottomInfo) {
 
     // Bottom indicator strip.
     if info.followup_ms > 0 {
-        let x = 24;
-        let w = 362;
-        let by = BOTTOM_Y + 112;
+        let x = 48;
+        let w = 314;
+        let by = BOTTOM_Y + 100;
         c.fill_round_rect(x, by, w, 6, 3, C_LINE);
         let frac = (info.followup_ms.min(8000) as i32) * w / 8000;
         if frac > 2 {
             c.fill_round_rect(x, by, frac, 6, 3, C_ACCENT);
         }
     } else if info.state == OrbState::Listening && !info.sleeping {
-        draw_equalizer(c, 205, BOTTOM_Y + 120, info.mic_level, info.t, C_ACCENT);
+        draw_equalizer(c, 205, BOTTOM_Y + 108, info.mic_level, info.t, C_ACCENT);
     } else if info.state == OrbState::Speaking && !info.sleeping {
-        draw_equalizer(c, 205, BOTTOM_Y + 120, info.level, info.t, C_ORANGE);
+        draw_equalizer(c, 205, BOTTOM_Y + 108, info.level, info.t, C_ORANGE);
     } else if info.state == OrbState::Thinking {
-        draw_thinking_dots(c, 205, BOTTOM_Y + 116, info.t);
+        draw_thinking_dots(c, 205, BOTTOM_Y + 102, info.t);
     }
 }
 
