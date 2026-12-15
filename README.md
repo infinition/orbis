@@ -204,6 +204,14 @@ The serial port is usually `/dev/cu.usbmodem*` on macOS. The server must be
 reachable on port 8765 from the board network; allow it in the macOS firewall
 if prompted.
 
+#### Multi-boot alongside other firmwares with Omni
+
+If you also use your Waveshare ESP32-S3-Touch-AMOLED-2.06 as a smartwatch or
+want to switch between firmwares without reflashing from a computer, you can
+export the compiled companion binary (`espflash save-image --chip esp32s3 target/xtensa-esp32s3-none-elf/release/orbis-companion ORBIS.bin`)
+and launch it directly from the microSD card using [**Omni**](https://github.com/infinition/omni)
+(32 MB 6-slot instant-boot launcher + macOS/Web companion studio).
+
 ### Voices
 
 Apple voices work without any download. The other engines appear in Settings
@@ -464,6 +472,14 @@ cargo build --release
 Le port série est en général `/dev/cu.usbmodem*` sur macOS. Le serveur doit
 être joignable sur le port 8765 depuis le réseau de la carte ; autoriser
 l'accès dans le pare-feu macOS si demandé.
+
+#### Multi-boot avec d'autres firmwares via Omni
+
+Si vous utilisez aussi la Waveshare ESP32-S3-Touch-AMOLED-2.06 comme montre ou
+souhaitez alterner entre plusieurs firmwares sans reflasher depuis un PC, vous
+pouvez exporter le binaire compilé (`espflash save-image --chip esp32s3 target/xtensa-esp32s3-none-elf/release/orbis-companion ORBIS.bin`)
+et le lancer directement depuis la carte microSD avec [**Omni**](https://github.com/infinition/omni)
+(lanceur multi-firmwares 6 slots sur 32 Mo + studio compagnon macOS et Web).
 
 ### Voix
 
