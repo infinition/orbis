@@ -219,6 +219,16 @@ when their files are present:
 Piper works well for French with `fr_FR-siwis-medium` and
 `fr_FR-tom-medium`. Kokoro exposes `ff_siwis`.
 
+The French Piper voices and the Kokoro model can be downloaded with:
+
+```sh
+./scripts/download_voices.sh
+```
+
+Use `--piper` or `--kokoro` to fetch one engine only, and `--force` to
+replace existing files. Restart the server afterwards so the new voices appear
+in Settings.
+
 ### Configuration
 
 Settings are edited in the interface and stored in `data/settings.json`. The
@@ -469,6 +479,16 @@ apparaissent dans les réglages quand leurs fichiers sont présents :
 
 Pour le français, Piper fonctionne bien avec `fr_FR-siwis-medium` et
 `fr_FR-tom-medium`. Kokoro expose `ff_siwis`.
+
+Les voix Piper françaises et le modèle Kokoro se téléchargent avec :
+
+```sh
+./scripts/download_voices.sh
+```
+
+Utiliser `--piper` ou `--kokoro` pour ne récupérer qu'un moteur, et `--force`
+pour remplacer les fichiers existants. Relancer ensuite le serveur pour voir
+les nouvelles voix dans les réglages.
 
 ### Configuration
 
