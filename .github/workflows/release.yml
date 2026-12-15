@@ -4,38 +4,89 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.2.0)"
+        required: true
+        type: string
 
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   release:
-    name: Archive source
+    name: Archive source & ESP32-S3 companion binary
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
+
+      - name: Resolve tag
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
       - name: Vérifier le style
         run: bash scripts/check_style.sh
+
       - name: Refuser les données suivies
         run: |
           if git ls-files | grep -E '^(data/|tools/wake/(data|features|noise|out)/)'; then
             echo "fichier de données suivi par git"
             exit 1
           fi
-      - name: Construire l'archive
+
+      - name: Construire l'archive source
         run: |
+          TAG="${{ steps.meta.outputs.tag }}"
           git archive \
             --format=tar.gz \
-            --prefix="orbis-${GITHUB_REF_NAME}/" \
-            -o "orbis-${GITHUB_REF_NAME}.tar.gz" \
+            --prefix="orbis-${TAG}/" \
+            -o "orbis-${TAG}.tar.gz" \
             HEAD
+
+      - name: Installer la toolchain Xtensa ESP32-S3 et espflash
+        run: |
+          curl -L --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh | bash
+          cargo binstall -y espup espflash
+          espup install --targets esp32s3 --log-level info
+
+      - name: Compiler le binaire ESP32-S3 companion (.bin)
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          source "$HOME/export-esp.sh"
+          cd companion
+          cargo build --release
+          espflash save-image --chip esp32s3 --flash-size 32mb \
+            target/xtensa-esp32s3-none-elf/release/orbis-companion \
+            "../orbis-companion-${TAG}-esp32s3.bin"
+          cd ..
+          sha256sum "orbis-${TAG}.tar.gz" "orbis-companion-${TAG}-esp32s3.bin" > checksums-sha256.txt
+
       - name: Publier la version
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" \
-            "orbis-${GITHUB_REF_NAME}.tar.gz" \
-            --title "$GITHUB_REF_NAME" \
-            --generate-notes
+          TAG="${{ steps.meta.outputs.tag }}"
+          SRC="orbis-${TAG}.tar.gz"
+          BIN="orbis-companion-${TAG}-esp32s3.bin"
+          SUM="checksums-sha256.txt"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$SRC" "$BIN" "$SUM" --clobber
+          else
+            gh release create "$TAG" "$SRC" "$BIN" "$SUM" \
+              --title "$TAG" \
+              --generate-notes
+          fi
