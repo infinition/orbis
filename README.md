@@ -147,12 +147,20 @@ The native helper is installed in
 ### ESP32-S3 companion
 
 <div align="center">
-<img src="docs/screenshots/companion-active.jpg" alt="Companion listening actively" width="250">
-<img src="docs/screenshots/companion-listening.jpg" alt="Companion listening passively" width="250">
-<img src="docs/screenshots/companion-sleep.jpg" alt="Companion sleeping" width="250">
+<img src="docs/screenshots/companion-fb-active.png" alt="Orbis ESP32 active listening" width="180">
+<img src="docs/screenshots/companion-fb-speaking.png" alt="Orbis ESP32 speaking" width="180">
+<img src="docs/screenshots/companion-fb-sleep.png" alt="Orbis ESP32 sleeping" width="180">
 </div>
 
-<p align="center"><i>Waveshare ESP32-S3-Touch-AMOLED-2.06: active listening, passive listening and sleep.</i></p>
+<p align="center"><i>410x502 AMOLED framebuffer captures: active listening, speaking with live transcript, and sleep mode.</i></p>
+
+<div align="center">
+<img src="docs/screenshots/companion-active.jpg" alt="Companion listening actively" width="230">
+<img src="docs/screenshots/companion-listening.jpg" alt="Companion listening passively" width="230">
+<img src="docs/screenshots/companion-sleep.jpg" alt="Companion sleeping" width="230">
+</div>
+
+<p align="center"><i>Waveshare ESP32-S3-Touch-AMOLED-2.06 hardware photos: active listening, passive listening and sleep.</i></p>
 
 The companion firmware lives in `companion/`. It targets the Waveshare
 ESP32-S3-Touch-AMOLED-2.06 board: 410 x 502 CO5300 AMOLED panel, ES8311
@@ -209,8 +217,14 @@ if prompted.
 If you also use your Waveshare ESP32-S3-Touch-AMOLED-2.06 as a smartwatch or
 want to switch between firmwares without reflashing from a computer, you can
 export the compiled companion binary (`espflash save-image --chip esp32s3 target/xtensa-esp32s3-none-elf/release/orbis-companion ORBIS.bin`)
-and launch it directly from the microSD card using [**Omni**](https://github.com/infinition/omni)
-(32 MB 6-slot instant-boot launcher + macOS/Web companion studio).
+and launch it directly from the microSD card alongside [**waveshare-watch-rs**](https://github.com/infinition/waveshare-watch-rs)
+using [**Omni**](https://github.com/infinition/omni) (32 MB tiered instant-boot launcher + macOS & Web studios).
+
+<div align="center">
+<a href="https://github.com/infinition/omni"><img src="https://raw.githubusercontent.com/infinition/omni/main/docs/screenshots/esp_app_deck.png" alt="Omni App Deck" width="145"></a>
+<a href="https://github.com/infinition/omni"><img src="https://raw.githubusercontent.com/infinition/omni/main/docs/screenshots/esp_flash_slots.png" alt="Omni 32 MB flash slots" width="145"></a>
+<a href="https://github.com/infinition/omni"><img src="https://raw.githubusercontent.com/infinition/omni/main/docs/screenshots/omni_studio_apps.png" alt="Omni Studio for macOS" width="320"></a>
+</div>
 
 ### Voices
 
@@ -478,8 +492,14 @@ l'accès dans le pare-feu macOS si demandé.
 Si vous utilisez aussi la Waveshare ESP32-S3-Touch-AMOLED-2.06 comme montre ou
 souhaitez alterner entre plusieurs firmwares sans reflasher depuis un PC, vous
 pouvez exporter le binaire compilé (`espflash save-image --chip esp32s3 target/xtensa-esp32s3-none-elf/release/orbis-companion ORBIS.bin`)
-et le lancer directement depuis la carte microSD avec [**Omni**](https://github.com/infinition/omni)
-(lanceur multi-firmwares 6 slots sur 32 Mo + studio compagnon macOS et Web).
+et le lancer directement depuis la carte microSD aux côtés de [**waveshare-watch-rs**](https://github.com/infinition/waveshare-watch-rs)
+avec [**Omni**](https://github.com/infinition/omni) (lanceur multi-firmwares 32 Mo + studios macOS et Web).
+
+<div align="center">
+<a href="https://github.com/infinition/omni"><img src="https://raw.githubusercontent.com/infinition/omni/main/docs/screenshots/esp_app_deck.png" alt="Omni App Deck" width="145"></a>
+<a href="https://github.com/infinition/omni"><img src="https://raw.githubusercontent.com/infinition/omni/main/docs/screenshots/esp_flash_slots.png" alt="Omni slots flash 32 Mo" width="145"></a>
+<a href="https://github.com/infinition/omni"><img src="https://raw.githubusercontent.com/infinition/omni/main/docs/screenshots/omni_studio_apps.png" alt="Omni Studio pour macOS" width="320"></a>
+</div>
 
 ### Voix
 
